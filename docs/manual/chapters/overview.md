@@ -1,7 +1,7 @@
 ---
 title: Overview
 summary: claude-multi gives each terminal its own Claude Code login, with one shared configuration for all accounts.
-sources: [README.md, install.sh, skills/claude-multi/SKILL.md]
+sources: [README.md, install.sh, skills/claude-multi/SKILL.md, CLAUDE.md, AGENTS.md, .markdownlint.jsonc]
 ---
 ## System map
 

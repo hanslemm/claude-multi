@@ -46,6 +46,13 @@ account has (its overlay), so that both ways to start Claude Code get the same p
 - `sync --force <slug>` keeps the overlay: it writes the shared file plus the overlay.
 - `--adopt` can only add. A shared entry that the account removed or changed comes back, and `--adopt` names
   each top-level key that differs from the old file (`adopt_account`).
+- An account that changed a shared list entry from inside (its own hook added to a shared hook entry) gets a
+  warning that names the list. The overlay then holds the whole changed entry, so the shared part is listed
+  twice. Keep only the account's own part in the overlay, as an entry of its own (`adopt_account`, `near`).
+- `--adopt` accepts only a registered account. A plain sync re-syncs only those, so an overlay for another
+  folder would never take effect (`adopt_account`).
+- In a dry run, the re-sync preview uses the overlay that `--adopt` would write, so it shows the real result.
+  The status line after a dry run shows the files as they are now (`overlay_file`, `ADOPT_PREVIEW`).
 - The tool writes the overlay with mode 600 in a folder with mode 700. Only `--adopt` writes it; otherwise it is
   the user's file.
 - An overlay that holds an API credential gets a warning that names the file, never the value

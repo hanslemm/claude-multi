@@ -2278,7 +2278,7 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   run_script -- setup
   assert_rc "setup" 0
   # alice gains her own rule, env and hook by hand: a copy the plain sync keeps
-  jq '.permissions.allow += ["Bash(own:*)"] | .env = ((.env // {}) + {OWN_VAR: "1"}) | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{"matcher": "Read", "hooks": [{"type": "command", "command": "own-guard"}]}])' "$a" > "$T/a.new" && cp "$T/a.new" "$a"
+  jq '.permissions.allow += ["Bash(own:*)"] | .env = ((.env // {}) + {OWN_VAR: "1"}) | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{"matcher": "Read", "hooks": [{"type": "command", "command": "own-guard"}]}]) | .theme = "light-daltonized"' "$a" > "$T/a.new" && cp "$T/a.new" "$a"
   run_script -- sync
   out_has "alice is kept before the adopt" "settings: alice modified since the last sync — kept"
   # dry-run: names what it would adopt, writes nothing
@@ -2286,6 +2286,9 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   run_script -- sync --adopt alice --dry-run
   assert_rc "adopt --dry-run" 0
   out_has "dry-run names the overlay write" "[dry-run] would write alice's own settings (env, hooks, permissions) into $ov"
+  out_has "the dry-run preview renders with the new overlay: alice's file is already the result" "settings: alice already in sync"
+  out_lacks "the dry-run preview does not read as if alice's edits are dropped" "would overwrite $a"
+  out_has "the dry-run status line says it shows the files as they are" "(dry run: the line below shows the files as they are now, before the changes above)"
   assert_absent "dry-run wrote no overlay" "$ov"
   assert_eq "dry-run wrote nothing" "" "$(newer_than "$T/stamp")"
   run_script -- sync --adopt alice
@@ -2295,6 +2298,8 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   assert_mode "the overlay dir is mode 700" "$H/.claude-shared/accounts" "drwx------"
   assert_file_has "the overlay has alice's rule" "$ov" 'Bash(own:*)'
   assert_file_lacks "the overlay does not copy the shared rule" "$ov" 'Bash(ls:*)'
+  assert_file_lacks "the overlay leaves the theme out (the render keeps it)" "$ov" 'theme'
+  assert_eq "alice keeps her own theme" "light-daltonized" "$(jq -r .theme "$a")"
   assert_file_has "alice keeps her rule" "$a" 'Bash(own:*)'
   assert_file_has "alice keeps her hook" "$a" 'own-guard'
   assert_file_has "alice keeps the shared rule" "$a" 'Bash(ls:*)'
@@ -2310,6 +2315,13 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   err_has "the removed shared rule is named" "adopt: after the re-sync, hans-acme's settings differ from its current file in: permissions"
   assert_file_has "hans-acme keeps its own rule" "$b" 'Bash(z:*)'
   assert_file_has "the shared rule comes back" "$b" 'Bash(ls:*)'
+  # an account that changed a shared entry from inside: named, because the shared part is then listed twice
+  jq '.hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{"matcher": "Glob", "hooks": [{"type": "command", "command": "shared-hook"}]}])' "$sh" > "$T/sh.new" && cp "$T/sh.new" "$sh"
+  run_script -- sync --force hans-acme
+  jq '(.hooks.PreToolUse[] | select(.matcher == "Glob") | .hooks) += [{"type": "command", "command": "acme-hook"}]' "$b" > "$T/b.new" && cp "$T/b.new" "$b"
+  run_script -- sync --adopt hans-acme
+  assert_rc "adopt a changed shared entry" 0
+  err_has "the changed shared entry is named" "adopt: hans-acme changed a shared entry from inside (in: hooks.PreToolUse)"
   # nothing to adopt
   run_script -- sync --adopt alice
   out_has "nothing beyond the shared file and the overlay" "adopt: alice has nothing beyond the shared settings and its overlay"
@@ -2324,7 +2336,13 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   assert_rc "--adopt with a path" 2
   run_script -- sync --adopt nobody
   assert_rc "--adopt for an unknown account" 1
-  err_has "the unknown account is named" "--adopt: no account dir"
+  err_has "the unknown account is named" "--adopt: nobody is not a registered account"
+  mkdir -p "$H/.claude-accounts/ghost" && cp "$a" "$H/.claude-accounts/ghost/settings.json"
+  run_script -- sync --adopt ghost
+  assert_rc "--adopt for a folder that is not registered" 1
+  err_has "the folder that is not registered is named" "--adopt: ghost is not a registered account"
+  assert_absent "no overlay for a folder that is not registered" "$H/.claude-shared/accounts/ghost.json"
+  rm -rf "$H/.claude-accounts/ghost"
   assert_rc_untouched
 }
 

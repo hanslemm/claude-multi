@@ -125,7 +125,14 @@ The default account sees the shared `commands/`, `agents/`, `skills/` and `outpu
 
 Per account, never shared: the login, `.claude.json` (sessions, per-project trust, MCP servers added with `claude mcp add`), history, and — Claude Code's own design, the registry lives inside the config dir — the `claude agents` fleet view, background jobs, `/tasks`, `--resume` and the daemon: a view opened as one account lists only that account's sessions.
 
-Settings changes go in `~/.claude-shared/settings.json`, then `claude-multi sync` (or `$SETUP sync --no-input`) copies them into every account's own file; the launchers pass the shared file as `--settings` regardless. A change made through `/config` inside one account lands in that account's own file, is not shared, and stops that account being synced until `sync --force <slug>`. A setting meant for one account only goes in its overlay `~/.claude-shared/accounts/<slug>.json`; `$SETUP sync --adopt <slug> --no-input` moves its current hand edits there (ask the user first: it rewrites that account's file, and it names any shared entry the account had removed, which comes back). Trust is per account per repository: the user accepts the trust dialog once per repo in each account, and until then that repo's `.claude/settings.json` allow rules are ignored.
+Settings changes go in `~/.claude-shared/settings.json`, then `claude-multi sync` (or `$SETUP sync --no-input`) copies
+them into every account's own file; the launchers pass the shared file as `--settings` regardless. A change made through
+`/config` inside one account lands in that account's own file, is not shared, and stops that account being synced until
+`sync --force <slug>`. A setting meant for one account only goes in its overlay `~/.claude-shared/accounts/<slug>.json`;
+`$SETUP sync --adopt <slug> --no-input` moves its current hand edits there (ask the user first: it rewrites that
+account's file, and it names any shared entry the account had removed, which comes back). Trust is per account per
+repository: the user accepts the trust dialog once per repo in each account, and until then that repo's
+`.claude/settings.json` allow rules are ignored.
 
 ### 8. Later: add or remove an account
 

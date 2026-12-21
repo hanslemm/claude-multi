@@ -1025,7 +1025,6 @@ heredoc it is written out. T34 counts it: three plus one per account.
 
 Version: 1.6.1 everywhere.
 
-
 ## 19. v1.7 — a settings layer per account
 
 §13.1 keeps each account's own `settings.json` equal to the shared file. That leaves no place for a setting
@@ -1051,8 +1050,8 @@ writes shared ⊕ overlay, and the account's own settings survive it.
 - An overlay that carries an API credential gets a warning that names the overlay, as the shared file does. The value is
   never printed. One that sets `permissions.blockReadsOutsideWorkingDirectories: true` gets the §13.5
   warning.
-- `status` adds ` · <k> with an overlay` to its `settings:` line when k > 0; without overlays the line is
-  as before.
+- `status` ends its `settings:` line with `· <k> with an overlay` when k > 0; without overlays the line
+  is as before.
 
 The launchers still pass `--settings ~/.claude-shared/settings.json` (§13). Claude Code merges `hooks`
 and the `permissions` rule lists of all settings sources, so an overlay's hooks and rules apply on both
@@ -1068,19 +1067,31 @@ the overlay, once, then re-syncs that account (as `--force <slug>`). "Beyond" is
 the shared file lacks, a single value that differs, or an array entry the shared array lacks. `theme` is
 left out (the render keeps it). The overlay is written with mode 600 in a mode-700 folder; with
 `--dry-run` nothing is written and the line is `[dry-run] would write <slug>'s own settings (<keys>) into
-<file>`. It needs `python3`.
+<file>`. The dry-run preview of the re-sync renders with the overlay that `--adopt` would write, so it
+shows the real result (usually `settings: <slug> already in sync`). The status line after a dry run shows
+the files as they are now, and a line before it says so. It needs `python3`.
 
 A deepmerge can only add. A shared entry that the account removed or changed cannot become part of an
 overlay: after the re-sync the shared value is back. The tool compares the old account file with the new
 render (arrays as sets) and names each top-level key that differs: `adopt: after the re-sync, <slug>'s
 settings differ from its current file in: <keys> — …`. `--adopt` takes one slug of the form
-`[a-z0-9][a-z0-9._-]*`, only with `sync`, and not together with `--force` for another account.
+`[a-z0-9][a-z0-9._-]*`, only with `sync`, and not together with `--force` for another account. The slug
+must be in the registry: a plain sync re-syncs only registered accounts, so an overlay for any other
+folder would never take effect, and `--adopt` refuses it (exit 1).
+
+An account can change a shared array entry from inside, for example by adding its own hook to the
+`hooks` list of a shared `PreToolUse` entry. Such an entry is new to the merge, so the overlay holds the
+whole changed entry: after the re-sync the shared part is listed twice, and a later shared change to that
+entry does not reach the account. `--adopt` names each such list (`adopt: <slug> changed a shared entry
+from inside (in: <path>) — …`) so the user can keep only the account's own part in the overlay, as an
+entry of its own. An entry counts as changed from inside when it has the same keys and the same plain
+values as a shared entry, and differs only in a nested list or object.
 
 ### 19.3 Tests
 
 | # | Case | Asserts |
-|---|---|---|
+| --- | --- | --- |
 | T35 | an overlay for one account | after `sync` the account has the overlay's rule, hook and single value next to the shared rule, and no other account has them; `status` counts the overlay; a second sync writes nothing; `sync --force <slug>` keeps the overlay; a shared edit still reaches every account while the overlay's single value wins; `--dry-run` names the overlay and writes nothing; an array overlay and broken JSON are refused and the account file stays byte for byte; a credential in the overlay is named and its value is never printed |
-| T36 | `sync --adopt` | a hand-edited account is kept by plain sync; `--dry-run` names the keys and writes nothing; `--adopt` writes only the additions (mode 600, folder 700), the account keeps them and the shared rule, nothing is reported as changed, `status` shows it in step, and `--force` afterwards keeps the additions; an account that removed a shared rule gets the warning and the rule back; a second `--adopt` adopts nothing; `--adopt` with no slug, outside sync, with `--force` for another account, or with a path is a usage error (2); an unknown account is an error (1) |
+| T36 | `sync --adopt` | a hand-edited account is kept by plain sync; `--dry-run` names the keys and writes nothing; `--adopt` writes only the additions (mode 600, folder 700), the account keeps them and the shared rule, nothing is reported as changed, `status` shows it in step, and `--force` afterwards keeps the additions; an account that removed a shared rule gets the warning and the rule back; a second `--adopt` adopts nothing; `--adopt` with no slug, outside sync, with `--force` for another account, or with a path is a usage error (2); an unknown account and a folder that is not registered are errors (1), and no overlay is written for the folder; the overlay leaves out `theme` and the account keeps its own; the dry-run preview renders with the new overlay and says the status line shows the files as they are; an account that changed a shared hook entry from inside gets the warning that names the list |
 
 Version: 1.7.0 everywhere.

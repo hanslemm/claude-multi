@@ -98,6 +98,7 @@ FORCE_SYNC=0      # sync --force [slug]
 FORCE_SLUG=""
 MERGE_LOCAL=0     # sync --merge-local
 ADOPT_SLUG=""     # sync --adopt <slug> (§19)
+ADOPT_PREVIEW=""  # dry run of --adopt: the overlay it would write, so the preview renders with it
 UPDATE_REPO="hanslemm/claude-multi"
 UPDATE_PATH="skills/claude-multi/scripts/claude-multi-setup.sh"
 CHANGES=0
@@ -1543,7 +1544,10 @@ settings_untouched() { # file → true when every top-level key is theme or $sch
   [ -z "$(printf '%s\n' "$keys" | grep -vE '^(theme|\$schema)$')" ]
 }
 
-overlay_file() { printf '%s/%s.json' "$OVERLAY_DIR" "$1"; } # slug
+overlay_file() { # slug → its overlay path; in a dry run of --adopt, the overlay that adopt would write
+  if [ -n "$ADOPT_PREVIEW" ] && [ "$1" = "$ADOPT_SLUG" ]; then printf '%s' "$ADOPT_PREVIEW"; return 0; fi
+  printf '%s/%s.json' "$OVERLAY_DIR" "$1"
+}
 
 overlay_is_object() { # file → true when the file is one JSON object (the only overlay shape a merge cannot turn into a whole-file replacement)
   if command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' "$1" >/dev/null 2>&1; return $?; fi
@@ -1747,8 +1751,10 @@ EOF
 # difference of two JSON trees is not worth a jq dialect. What cannot be expressed as an addition (a shared entry the
 # account removed or changed) is NOT adopted; it is named, because the re-sync brings the shared value back.
 adopt_account() { # slug
-  local slug=$1 dir acct ov new report n
+  local slug=$1 dir acct ov new report n i=0 known=0
   dir="$ACCOUNTS_ROOT/$slug"; acct="$dir/settings.json"; ov=$(overlay_file "$slug")
+  while [ $i -lt ${#REG_SLUGS[@]} ]; do [ "${REG_SLUGS[$i]}" = "$slug" ] && known=1; i=$((i + 1)); done
+  [ "$known" = 1 ] || die "--adopt: $slug is not a registered account, so sync would not re-sync it (see: $(self_cmd) status)"
   [ -d "$dir" ] || die "--adopt: no account dir $dir"
   [ -f "$acct" ] || die "--adopt: $acct does not exist, so there is nothing to adopt"
   command -v python3 >/dev/null 2>&1 || die "--adopt needs python3"
@@ -1757,24 +1763,33 @@ adopt_account() { # slug
   python3 -B - "$SHARED_DIR/settings.json" "$acct" "$ov" "$new" "$report" <<'PY' || die "--adopt: cannot read $acct or the shared settings as JSON objects"
 import json, os, sys
 shared_p, acct_p, ov_p, new_p, rep_p = sys.argv[1:6]
-shared = json.load(open(shared_p)); acct = json.load(open(acct_p))
+try:
+    shared = json.load(open(shared_p)); acct = json.load(open(acct_p))
+    old = json.load(open(ov_p)) if os.path.isfile(ov_p) else {}
+except ValueError:
+    sys.exit(1)
 if not isinstance(shared, dict) or not isinstance(acct, dict):
     sys.exit(1)
-old = json.load(open(ov_p)) if os.path.isfile(ov_p) else {}
 MISSING = object()
-def diff(a, s):                      # what a has that s lacks, as a deepmerge addition
+NEAR = []                            # paths of list entries the account changed from inside
+def near(e, s):                      # e is a shared entry s with something changed inside (same keys and same plain values)
+    return (isinstance(e, dict) and isinstance(s, dict) and e != s and set(e) == set(s)
+            and all(e[k] == s[k] for k in s if not isinstance(s[k], (dict, list))))
+def diff(a, s, path=""):             # what a has that s lacks, as a deepmerge addition
     if isinstance(a, dict) and isinstance(s, dict):
         out = {}
         for k, v in a.items():
             if k not in s:
                 out[k] = v
             else:
-                d = diff(v, s[k])
+                d = diff(v, s[k], path + "." + k if path else k)
                 if d is not MISSING:
                     out[k] = d
         return out if out else MISSING
     if isinstance(a, list) and isinstance(s, list):
         extra = [e for e in a if e not in s]
+        if any(near(e, x) for e in extra for x in s):
+            NEAR.append(path)
         return extra if extra else MISSING
     return MISSING if a == s else a
 def dm(x, y):                        # the script's json_deepmerge, the same rules
@@ -1809,6 +1824,7 @@ changed = sorted(k for k in set(acct) | set(after)
 with open(rep_p, "w") as fh:
     fh.write("adds\t" + ", ".join(sorted(add)) + "\n")
     fh.write("changes\t" + ", ".join(changed) + "\n")
+    fh.write("near\t" + ", ".join(sorted(set(NEAR))) + "\n")
 PY
   n=$(sed -n 's/^adds\t//p' "$report")
   if [ -z "$n" ]; then
@@ -1816,13 +1832,17 @@ PY
   else
     did "write $slug's own settings ($n) into $ov"
     note "adopt: $slug — into $ov: $n"
-    if ! dry; then
+    if dry; then
+      ADOPT_PREVIEW=$new   # the dry-run sync below renders with the overlay adopt would write
+    else
       ensure_dir "$OVERLAY_DIR" 700
       cp -- "$new" "$ov.tmp" && chmod 600 "$ov.tmp" && mv -- "$ov.tmp" "$ov" || die "cannot write $ov"
     fi
   fi
+  n=$(sed -n 's/^near\t//p' "$report")
+  [ -z "$n" ] || warn "adopt: $slug changed a shared entry from inside (in: $n) — the overlay holds the whole changed entry, so the shared part is listed twice after the re-sync and a later shared change to it does not reach $slug; in $ov keep only what $slug adds, as an entry of its own"
   n=$(sed -n 's/^changes\t//p' "$report")
-  [ -z "$n" ] || warn "adopt: after the re-sync, $slug's settings differ from its current file in: $n — a shared entry the account had changed or removed comes back from the shared file; remove or change it there, or keep it by editing $ov"
+  [ -z "$n" ] || warn "adopt: after the re-sync, $slug's settings differ from its current file in: $n — check those keys in $ov and in the shared file"
   FORCE_SYNC=1; FORCE_SLUG=$slug
 }
 
@@ -1847,6 +1867,7 @@ cmd_sync() {
   sync_all_settings sync
   say ""
   if [ "$CHANGES" = 0 ]; then say "No changes — everything was already in place."; else say "Done."; fi
+  dry && { ADOPT_PREVIEW=""; say "(dry run: the line below shows the files as they are now, before the changes above)"; }
   settings_status_line
   [ "$WARNINGS" = 0 ] || say "$WARNINGS warning(s) above."
 }
