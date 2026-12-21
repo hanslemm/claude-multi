@@ -1,0 +1,5 @@
+// markdownlint config for this repository. The docs wrap at about 110 columns, so lines may run to 120;
+// tables and code blocks (diagram JSON, shell) are exempt from the line length.
+{
+  "MD013": { "line_length": 120, "tables": false, "code_blocks": false }
+}

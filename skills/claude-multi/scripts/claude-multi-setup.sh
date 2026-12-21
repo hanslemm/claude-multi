@@ -51,7 +51,7 @@
 # shellcheck disable=SC2004,SC2016,SC2018,SC2019  # $i in indices is deliberate (bash 3.2 style); literal-$ strings are intended
 set -u
 
-VERSION="1.6.1"
+VERSION="1.7.0"
 SCRIPT_NAME="claude-multi-setup.sh"
 
 [ -n "${HOME:-}" ] || { printf 'error: HOME is not set\n' >&2; exit 1; }
@@ -63,6 +63,7 @@ BIN_DIR="$MULTI_DIR/bin"                   # executable launchers (§15), one pe
 LEGACY_ALIASES_FILE="$MULTI_DIR/aliases.zsh"
 REGISTRY_FILE="$MULTI_DIR/accounts.tsv"
 SYNC_FILE="$MULTI_DIR/settings-sync.tsv"   # slug<TAB>cksum of the settings.json last written into that account (§13)
+OVERLAY_DIR="$SHARED_DIR/accounts"         # <slug>.json: what one account adds to the shared settings (§19)
 SEED_LOCAL="$HOME/.claude/settings.local.json"
 MEMORY_STORE="$SHARED_DIR/memory"          # <repo>/ per project: the real auto-memory folders (§16)
 # §16.3: with these two in permissions.allow a memory write matches a rule on the path Claude asked for AND on the file it resolves to
@@ -96,6 +97,7 @@ NO_INPUT=0
 FORCE_SYNC=0      # sync --force [slug]
 FORCE_SLUG=""
 MERGE_LOCAL=0     # sync --merge-local
+ADOPT_SLUG=""     # sync --adopt <slug> (§19)
 UPDATE_REPO="hanslemm/claude-multi"
 UPDATE_PATH="skills/claude-multi/scripts/claude-multi-setup.sh"
 CHANGES=0
@@ -128,7 +130,7 @@ usage:
   $SCRIPT_NAME status [--verify]
   $SCRIPT_NAME login <slug|slot|email> | --all
   $SCRIPT_NAME update [--dry-run]
-  $SCRIPT_NAME sync [--force [<slug>]] [--merge-local] [--dry-run]
+  $SCRIPT_NAME sync [--force [<slug>]] [--adopt <slug>] [--merge-local] [--dry-run]
   $SCRIPT_NAME link-default [--dry-run]
   $SCRIPT_NAME --help | -h | --version
 
@@ -146,7 +148,10 @@ commands:
                  or tag), then run setup --no-input so aliases.sh gains any new functions
   sync           copy the shared settings.json into each account's own settings.json (so bare `claude` after `cuse`
                  gets the same permissions and auto mode); --force [slug] overwrites copies edited via /config;
-                 --merge-local folds ~/.claude/settings.local.json into the shared file first
+                 --merge-local folds ~/.claude/settings.local.json into the shared file first.
+                 Per account, ~/.claude-shared/accounts/<slug>.json (an overlay) is merged on top of the shared file:
+                 objects merge, lists gain its entries, its single values win. --adopt <slug> writes what that
+                 account's settings.json has beyond the shared file into its overlay, then re-syncs that account
   link-default   give ~/.claude (the default account) a link to every shared command, agent, skill and output
                  style it has no name for; setup, --relink, every launcher and `cuse` run it too. Links are only
                  added, nothing in ~/.claude is moved or changed. CLAUDE_MULTI_DEFAULT_LINKS=0 turns it off
@@ -597,6 +602,11 @@ settings_readblock_warning() { # file label → warn when the file pins permissi
   [ -f "$1" ] || return 0
   grep -qE '"blockReadsOutsideWorkingDirectories"[[:space:]]*:[[:space:]]*true' "$1" || return 0
   warn "$2 sets permissions.blockReadsOutsideWorkingDirectories: true (what a \"Block\" answer to an outside-read prompt writes). Under it every Bash command the shell parser cannot analyse (node -e, sed with braces) prompts, in every permission mode, workflow subagents included. Remove that key from $1 and restart the sessions that loaded it."
+}
+overlay_credential_warning() { # overlay-file — an overlay lands in the account's own settings.json, which bare `claude` under cuse reads
+  [ -f "$1" ] || return 0
+  grep -qE '"(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|apiKeyHelper)"' -- "$1" 2>/dev/null || return 0
+  warn "$1 carries an API credential (env.ANTHROPIC_API_KEY / apiKeyHelper / …): it lands in that account's settings.json and is used instead of the account login — remove it from that file"
 }
 settings_credential_warning() { # file
   [ -f "$1" ] || return 0
@@ -1533,16 +1543,29 @@ settings_untouched() { # file → true when every top-level key is theme or $sch
   [ -z "$(printf '%s\n' "$keys" | grep -vE '^(theme|\$schema)$')" ]
 }
 
-settings_render() { # account-settings-file out-file → the shared file, serialised by jq/python3 when available (so the result is the same whether or not the account file exists yet), with the account's own theme preserved
-  local acct="$1" out="$2"
+overlay_file() { printf '%s/%s.json' "$OVERLAY_DIR" "$1"; } # slug
+
+overlay_is_object() { # file → true when the file is one JSON object (the only overlay shape a merge cannot turn into a whole-file replacement)
+  if command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' "$1" >/dev/null 2>&1; return $?; fi
+  if command -v python3 >/dev/null 2>&1; then python3 -B -c 'import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1])), dict) else 1)' "$1" 2>/dev/null; return $?; fi
+  return 1
+}
+
+settings_render() { # account-settings-file out-file [slug] → the shared file ⊕ that account's overlay (§19), serialised by jq/python3 when available (so the result is the same whether or not the account file exists yet), with the account's own theme preserved. rc 2: the slug has an overlay that cannot be merged (not one JSON object, or no jq/python3) — the caller then writes nothing, so an overlay is never dropped in silence
+  local acct="$1" out="$2" slug="${3:-}" src="$SHARED_DIR/settings.json" ov
+  if [ -n "$slug" ] && ov=$(overlay_file "$slug") && [ -f "$ov" ]; then
+    overlay_is_object "$ov" || return 2
+    mk_tmp; src="$TMP_DIR/shared+overlay.$slug.json"
+    json_deepmerge "$SHARED_DIR/settings.json" "$ov" > "$src" 2>/dev/null || return 2
+  fi
   if command -v jq >/dev/null 2>&1; then
     if [ -f "$acct" ]; then
-      jq -n --slurpfile s "$SHARED_DIR/settings.json" --slurpfile a "$acct" \
+      jq -n --slurpfile s "$src" --slurpfile a "$acct" \
         '$s[0] + (if ($a[0]|type)=="object" and ($a[0]|has("theme")) then {theme: $a[0].theme} else {} end)' > "$out" 2>/dev/null && return 0
     fi
-    jq '.' "$SHARED_DIR/settings.json" > "$out" 2>/dev/null && return 0
+    jq '.' "$src" > "$out" 2>/dev/null && return 0
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$SHARED_DIR/settings.json" "$acct" > "$out" 2>/dev/null <<'PY' && return 0
+    python3 - "$src" "$acct" > "$out" 2>/dev/null <<'PY' && return 0
 import json, os, sys
 s = json.load(open(sys.argv[1]))
 if os.path.isfile(sys.argv[2]):
@@ -1555,7 +1578,7 @@ if os.path.isfile(sys.argv[2]):
 print(json.dumps(s, indent=2))
 PY
   fi
-  cp -- "$SHARED_DIR/settings.json" "$out"
+  cp -- "$src" "$out"
 }
 
 # §16.3 — the two memory allow rules. An allow rule applies only when BOTH the path Claude asked for and the file
@@ -1607,12 +1630,18 @@ sync_save() { # rewrite the state file only when its content changes
 }
 
 sync_account() { # slug mode(setup|relink|sync)
-  local slug=$1 mode=$2 dir acct tmp cur rec reason=""
+  local slug=$1 mode=$2 dir acct tmp cur rec reason="" ov rc with=""
   dir="$ACCOUNTS_ROOT/$slug"; acct="$dir/settings.json"
   if [ ! -d "$dir" ]; then [ "$mode" = sync ] && note "settings: $slug has no account dir yet (run: $(self_cmd) setup)"; return 0; fi
   settings_readblock_warning "$acct" "account $slug"
+  ov=$(overlay_file "$slug"); [ -f "$ov" ] && { settings_readblock_warning "$ov" "the overlay of $slug"; overlay_credential_warning "$ov"; }
   mk_tmp; tmp="$TMP_DIR/settings.$slug.json"
-  settings_render "$acct" "$tmp" || die "cannot render settings for $slug"
+  settings_render "$acct" "$tmp" "$slug"; rc=$?
+  if [ "$rc" = 2 ]; then
+    warn "settings: $slug not synced — its overlay $ov is not one JSON object, or neither jq nor python3 can merge it; nothing was written"
+    return 0
+  fi
+  [ "$rc" = 0 ] || die "cannot render settings for $slug"
   if [ -f "$acct" ]; then
     cur=$(file_cksum "$acct")
     if cmp -s -- "$acct" "$tmp"; then
@@ -1636,8 +1665,9 @@ sync_account() { # slug mode(setup|relink|sync)
   else
     reason=absent
   fi
-  if [ "$reason" = forced ]; then did "overwrite $acct with the shared settings (--force)"; else did "sync the shared settings into $acct"; fi
-  [ "$mode" = sync ] && { if [ "$reason" = forced ]; then note "settings: $slug overwritten (--force)"; else note "settings: $slug synced"; fi; }
+  [ -f "$ov" ] && with=" + its overlay"
+  if [ "$reason" = forced ]; then did "overwrite $acct with the shared settings$with (--force)"; else did "sync the shared settings$with into $acct"; fi
+  [ "$mode" = sync ] && { if [ "$reason" = forced ]; then note "settings: $slug overwritten (--force)"; else note "settings: $slug synced${with:+ (with its overlay)}"; fi; }
   dry && return 0
   cp -- "$tmp" "$acct.tmp" && chmod 600 "$acct.tmp" && mv -- "$acct.tmp" "$acct" || die "cannot write $acct"
   sync_set "$slug" "$(file_cksum "$acct")"
@@ -1658,19 +1688,24 @@ sync_all_settings() { # mode(setup|relink|sync): setup walks SLUGS (the accounts
 }
 
 settings_status_line() { # after load_registry: settings: <n> in sync, <p> pending, <m> modified
-  local i=0 n=0 p=0 m=0 slug dir acct tmp cur rec
+  local i=0 n=0 p=0 m=0 o=0 slug dir acct tmp cur rec
   if [ ! -f "$SHARED_DIR/settings.json" ]; then printf 'settings: shared file missing (run setup)\n'; return 0; fi
   sync_load; mk_tmp; tmp="$TMP_DIR/settings.status.json"
   while [ $i -lt ${#REG_SLUGS[@]} ]; do
     slug=${REG_SLUGS[$i]}; i=$((i + 1)); dir="$ACCOUNTS_ROOT/$slug"; acct="$dir/settings.json"
     [ -n "$slug" ] && [ -d "$dir" ] || continue
+    [ -f "$(overlay_file "$slug")" ] && o=$((o + 1))
     if [ ! -f "$acct" ]; then p=$((p + 1)); continue; fi
-    settings_render "$acct" "$tmp" 2>/dev/null || { p=$((p + 1)); continue; }
+    settings_render "$acct" "$tmp" "$slug" 2>/dev/null || { p=$((p + 1)); continue; }
     if cmp -s -- "$acct" "$tmp"; then n=$((n + 1)); continue; fi
     cur=$(file_cksum "$acct"); rec=$(sync_lookup "$slug" || true)
     if { [ -n "$rec" ] && [ "$rec" = "$cur" ]; } || settings_untouched "$acct"; then p=$((p + 1)); else m=$((m + 1)); fi
   done
-  printf 'settings: %s in sync, %s pending, %s modified\n' "$n" "$p" "$m"
+  if [ "$o" -gt 0 ]; then
+    printf 'settings: %s in sync, %s pending, %s modified · %s with an overlay\n' "$n" "$p" "$m" "$o"
+  else
+    printf 'settings: %s in sync, %s pending, %s modified\n' "$n" "$p" "$m"
+  fi
 }
 
 plugins_status_line() { # after load_registry: plugins: <n> shared, <o> own, <p> pending | plugins: <dir> missing (…)
@@ -1707,6 +1742,90 @@ EOF
   printf 'memory: %s shared, %s still in ~/.claude, %s in one account, %s conflicts\n' "$n" "$m" "$a" "$c"
 }
 
+# §19 — `sync --adopt <slug>`: move what an account's own settings.json has beyond the shared file into that account's
+# overlay, once, so the next sync renders the same settings and the account counts as in step again. Needs python3: the
+# difference of two JSON trees is not worth a jq dialect. What cannot be expressed as an addition (a shared entry the
+# account removed or changed) is NOT adopted; it is named, because the re-sync brings the shared value back.
+adopt_account() { # slug
+  local slug=$1 dir acct ov new report n
+  dir="$ACCOUNTS_ROOT/$slug"; acct="$dir/settings.json"; ov=$(overlay_file "$slug")
+  [ -d "$dir" ] || die "--adopt: no account dir $dir"
+  [ -f "$acct" ] || die "--adopt: $acct does not exist, so there is nothing to adopt"
+  command -v python3 >/dev/null 2>&1 || die "--adopt needs python3"
+  if [ -f "$ov" ] && ! overlay_is_object "$ov"; then die "--adopt: the overlay $ov is not one JSON object; fix or remove it first"; fi
+  mk_tmp; new="$TMP_DIR/overlay.$slug.json"; report="$TMP_DIR/adopt.$slug.txt"
+  python3 -B - "$SHARED_DIR/settings.json" "$acct" "$ov" "$new" "$report" <<'PY' || die "--adopt: cannot read $acct or the shared settings as JSON objects"
+import json, os, sys
+shared_p, acct_p, ov_p, new_p, rep_p = sys.argv[1:6]
+shared = json.load(open(shared_p)); acct = json.load(open(acct_p))
+if not isinstance(shared, dict) or not isinstance(acct, dict):
+    sys.exit(1)
+old = json.load(open(ov_p)) if os.path.isfile(ov_p) else {}
+MISSING = object()
+def diff(a, s):                      # what a has that s lacks, as a deepmerge addition
+    if isinstance(a, dict) and isinstance(s, dict):
+        out = {}
+        for k, v in a.items():
+            if k not in s:
+                out[k] = v
+            else:
+                d = diff(v, s[k])
+                if d is not MISSING:
+                    out[k] = d
+        return out if out else MISSING
+    if isinstance(a, list) and isinstance(s, list):
+        extra = [e for e in a if e not in s]
+        return extra if extra else MISSING
+    return MISSING if a == s else a
+def dm(x, y):                        # the script's json_deepmerge, the same rules
+    if isinstance(x, dict) and isinstance(y, dict):
+        out = {}
+        for k in list(x) + [k for k in y if k not in x]:
+            out[k] = dm(x[k], y[k]) if (k in x and k in y) else (y[k] if k in y else x[k])
+        return out
+    if isinstance(x, list) and isinstance(y, list):
+        out = []
+        for e in x + y:
+            if e not in out:
+                out.append(e)
+        return out
+    return y
+def canon(v):                        # order-free form: a reordered list is not a lost entry
+    if isinstance(v, dict):
+        return {k: canon(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return sorted((canon(x) for x in v), key=lambda x: json.dumps(x, sort_keys=True))
+    return v
+old = old if isinstance(old, dict) else {}
+add = diff({k: v for k, v in acct.items() if k != "theme"}, dm(shared, old))   # beyond shared ⊕ the overlay it already has
+add = {} if add is MISSING else add
+new = dm(old, add)
+json.dump(new, open(new_p, "w"), indent=2)
+after = dm(shared, new)
+if "theme" in acct:
+    after["theme"] = acct["theme"]
+changed = sorted(k for k in set(acct) | set(after)
+                 if json.dumps(canon(acct.get(k)), sort_keys=True) != json.dumps(canon(after.get(k)), sort_keys=True))
+with open(rep_p, "w") as fh:
+    fh.write("adds\t" + ", ".join(sorted(add)) + "\n")
+    fh.write("changes\t" + ", ".join(changed) + "\n")
+PY
+  n=$(sed -n 's/^adds\t//p' "$report")
+  if [ -z "$n" ]; then
+    note "adopt: $slug has nothing beyond the shared settings$( [ -f "$ov" ] && printf ' and its overlay' )"
+  else
+    did "write $slug's own settings ($n) into $ov"
+    note "adopt: $slug — into $ov: $n"
+    if ! dry; then
+      ensure_dir "$OVERLAY_DIR" 700
+      cp -- "$new" "$ov.tmp" && chmod 600 "$ov.tmp" && mv -- "$ov.tmp" "$ov" || die "cannot write $ov"
+    fi
+  fi
+  n=$(sed -n 's/^changes\t//p' "$report")
+  [ -z "$n" ] || warn "adopt: after the re-sync, $slug's settings differ from its current file in: $n — a shared entry the account had changed or removed comes back from the shared file; remove or change it there, or keep it by editing $ov"
+  FORCE_SYNC=1; FORCE_SLUG=$slug
+}
+
 merge_local_into_shared() { # settings.local.json → shared, deepmerge; rc 1 when no tool can merge
   local out
   [ -f "$SEED_LOCAL" ] || { note "no $SEED_LOCAL to merge"; return 0; }
@@ -1724,6 +1843,7 @@ cmd_sync() {
   [ -f "$SHARED_DIR/settings.json" ] || die "$SHARED_DIR/settings.json does not exist yet — run: $(self_cmd) setup"
   load_registry
   [ "$MERGE_LOCAL" = 0 ] || merge_local_into_shared || true
+  [ -z "$ADOPT_SLUG" ] || adopt_account "$ADOPT_SLUG"
   sync_all_settings sync
   say ""
   if [ "$CHANGES" = 0 ]; then say "No changes — everything was already in place."; else say "Done."; fi
@@ -2058,6 +2178,8 @@ parse_args() {
       --verify) VERIFY=1 ;;
       --force) FORCE_SYNC=1; if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then shift; FORCE_SLUG=$1; fi ;;
       --merge-local) MERGE_LOCAL=1 ;;
+      --adopt) shift; [ $# -gt 0 ] && [ "${1#-}" = "$1" ] || usage_err "--adopt needs a slug"; ADOPT_SLUG=$1 ;;
+      --adopt=*) ADOPT_SLUG=${1#--adopt=}; [ -n "$ADOPT_SLUG" ] || usage_err "--adopt needs a slug" ;;
       --slot) shift; [ $# -gt 0 ] || usage_err "--slot needs a number"; SLOT_ARG=$1 ;;
       --slot=*) SLOT_ARG=${1#--slot=} ;;
       -h | --help) usage; exit 0 ;;
@@ -2093,7 +2215,11 @@ parse_args() {
     update)
       [ "$RELINK" = 0 ] && [ "$RC_APPEND" = 0 ] || usage_err "update only takes --dry-run" ;;
     sync)
-      [ "$RELINK" = 0 ] && [ "$RC_APPEND" = 0 ] || usage_err "sync only takes --force [slug], --merge-local and --dry-run" ;;
+      [ "$RELINK" = 0 ] && [ "$RC_APPEND" = 0 ] || usage_err "sync only takes --force [slug], --adopt <slug>, --merge-local and --dry-run"
+      if [ -n "$ADOPT_SLUG" ]; then
+        [[ "$ADOPT_SLUG" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || usage_err "--adopt needs an account slug, got '$ADOPT_SLUG'"
+        [ "$FORCE_SYNC" = 0 ] || [ "$FORCE_SLUG" = "$ADOPT_SLUG" ] || usage_err "--adopt <slug> already re-syncs that account; do not combine it with --force for another one"
+      fi ;;
     link-default)
       [ "$RELINK" = 0 ] && [ "$RC_APPEND" = 0 ] || usage_err "link-default only takes --dry-run" ;;
   esac
@@ -2101,6 +2227,7 @@ parse_args() {
   [ "$VERIFY" = 0 ] || [ "$CMD" = status ] || usage_err "--verify only applies to status"
   [ "$FORCE_SYNC" = 0 ] || [ "$CMD" = sync ] || usage_err "--force only applies to sync"
   [ "$MERGE_LOCAL" = 0 ] || [ "$CMD" = sync ] || usage_err "--merge-local only applies to sync"
+  [ -z "$ADOPT_SLUG" ] || [ "$CMD" = sync ] || usage_err "--adopt only applies to sync"
   if [ -n "$SLOT_ARG" ]; then
     [ "$CMD" = add ] || usage_err "--slot only applies to add"
     [[ "$SLOT_ARG" =~ $SLOT_RE ]] && [ "$SLOT_ARG" -ge 1 ] || usage_err "--slot needs a number ≥ 1, got '$SLOT_ARG'"
