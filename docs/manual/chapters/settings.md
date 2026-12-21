@@ -49,6 +49,8 @@ account has (its overlay), so that both ways to start Claude Code get the same p
 - An account that changed a shared list entry from inside (its own hook added to a shared hook entry) gets a
   warning that names the list. The overlay then holds the whole changed entry, so the shared part is listed
   twice. Keep only the account's own part in the overlay, as an entry of its own (`adopt_account`, `near`).
+  An own entry beside a shared one with the same matcher is an addition: no warning, because the shared
+  entry is still in the account's list.
 - `--adopt` accepts only a registered account. A plain sync re-syncs only those, so an overlay for another
   folder would never take effect (`adopt_account`).
 - In a dry run, the re-sync preview uses the overlay that `--adopt` would write, so it shows the real result.

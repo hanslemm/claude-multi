@@ -113,6 +113,7 @@ assert_same_file() { # desc a b  (byte-identical)
 }
 out_has()     { assert_file_has "$1" "$T/out" "$2"; }
 out_lacks()   { assert_file_lacks "$1" "$T/out" "$2"; }
+err_lacks()   { assert_file_lacks "$1" "$T/err" "$2"; }
 out_line()    { assert_file_line "$1" "$T/out" "$2"; }
 out_matches() { assert_file_matches "$1" "$T/out" "$2"; }
 err_has()     { assert_file_has "$1" "$T/err" "$2"; }
@@ -2289,6 +2290,7 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   out_has "the dry-run preview renders with the new overlay: alice's file is already the result" "settings: alice already in sync"
   out_lacks "the dry-run preview does not read as if alice's edits are dropped" "would overwrite $a"
   out_has "the dry-run status line says it shows the files as they are" "(dry run: the line below shows the files as they are now, before the changes above)"
+  out_line "the dry-run status line counts no overlay yet: alice is still modified" "settings: 3 in sync, 0 pending, 1 modified"
   assert_absent "dry-run wrote no overlay" "$ov"
   assert_eq "dry-run wrote nothing" "" "$(newer_than "$T/stamp")"
   run_script -- sync --adopt alice
@@ -2322,6 +2324,14 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   run_script -- sync --adopt hans-acme
   assert_rc "adopt a changed shared entry" 0
   err_has "the changed shared entry is named" "adopt: hans-acme changed a shared entry from inside (in: hooks.PreToolUse)"
+  # an account that adds its OWN entry beside a shared one with the same matcher changed nothing inside: no warning
+  run_script -- sync --force alice
+  jq '.hooks.PreToolUse += [{"matcher": "Glob", "hooks": [{"type": "command", "command": "alice-glob"}]}]' "$a" > "$T/a.new" && cp "$T/a.new" "$a"
+  run_script -- sync --adopt alice
+  assert_rc "adopt an own entry beside a shared one" 0
+  err_lacks "an own entry beside a shared one is not called a change from inside" "changed a shared entry from inside"
+  assert_file_has "the own entry is adopted" "$ov" 'alice-glob'
+  assert_eq "the shared Glob entry and alice's own are both in her file, once each" "2" "$(jq '[.hooks.PreToolUse[] | select(.matcher == "Glob")] | length' "$a")"
   # nothing to adopt
   run_script -- sync --adopt alice
   out_has "nothing beyond the shared file and the overlay" "adopt: alice has nothing beyond the shared settings and its overlay"
@@ -2343,6 +2353,13 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   err_has "the folder that is not registered is named" "--adopt: ghost is not a registered account"
   assert_absent "no overlay for a folder that is not registered" "$H/.claude-shared/accounts/ghost.json"
   rm -rf "$H/.claude-accounts/ghost"
+  # an account file that is not JSON: a plain error, no Python traceback
+  cp "$a" "$T/a.keep" && printf '{ not json' > "$a"
+  run_script -- sync --adopt alice
+  assert_rc "--adopt on an account file that is not JSON" 1
+  err_has "the unreadable file is named" "--adopt: cannot read $a or the shared settings as JSON objects"
+  err_lacks "no Python traceback" "Traceback"
+  cp "$T/a.keep" "$a"
   assert_rc_untouched
 }
 

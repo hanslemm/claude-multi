@@ -1788,7 +1788,7 @@ def diff(a, s, path=""):             # what a has that s lacks, as a deepmerge a
         return out if out else MISSING
     if isinstance(a, list) and isinstance(s, list):
         extra = [e for e in a if e not in s]
-        if any(near(e, x) for e in extra for x in s):
+        if any(near(e, x) for e in extra for x in s if x not in a):   # the shared entry is gone: changed, not added beside
             NEAR.append(path)
         return extra if extra else MISSING
     return MISSING if a == s else a

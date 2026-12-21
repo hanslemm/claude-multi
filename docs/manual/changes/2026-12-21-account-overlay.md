@@ -74,7 +74,7 @@ that file.
   launchers pass the shared file with `--settings`, which outranks it.
 - `--adopt` needs `python3`.
 - When an account changed a shared hook entry from inside, `--adopt` copies the whole entry and warns. The user
-  then keeps only the account's own part in the overlay by hand.
+  then keeps only the account's own part in the overlay by hand. An own entry beside a shared one gets no warning.
 - The repository tags releases as `vX.Y.Z`; the manual reads only `X.Y.Z` tags, so this entry shows under "Unreleased".
 
 ## Words used here

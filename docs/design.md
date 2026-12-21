@@ -1085,13 +1085,15 @@ whole changed entry: after the re-sync the shared part is listed twice, and a la
 entry does not reach the account. `--adopt` names each such list (`adopt: <slug> changed a shared entry
 from inside (in: <path>) — …`) so the user can keep only the account's own part in the overlay, as an
 entry of its own. An entry counts as changed from inside when it has the same keys and the same plain
-values as a shared entry, and differs only in a nested list or object.
+values as a shared entry, differs only in a nested list or object, and that shared entry is no longer in
+the account's list. An own entry added beside a shared one with the same matcher is an addition, not a
+change, and gets no warning.
 
 ### 19.3 Tests
 
 | # | Case | Asserts |
 | --- | --- | --- |
 | T35 | an overlay for one account | after `sync` the account has the overlay's rule, hook and single value next to the shared rule, and no other account has them; `status` counts the overlay; a second sync writes nothing; `sync --force <slug>` keeps the overlay; a shared edit still reaches every account while the overlay's single value wins; `--dry-run` names the overlay and writes nothing; an array overlay and broken JSON are refused and the account file stays byte for byte; a credential in the overlay is named and its value is never printed |
-| T36 | `sync --adopt` | a hand-edited account is kept by plain sync; `--dry-run` names the keys and writes nothing; `--adopt` writes only the additions (mode 600, folder 700), the account keeps them and the shared rule, nothing is reported as changed, `status` shows it in step, and `--force` afterwards keeps the additions; an account that removed a shared rule gets the warning and the rule back; a second `--adopt` adopts nothing; `--adopt` with no slug, outside sync, with `--force` for another account, or with a path is a usage error (2); an unknown account and a folder that is not registered are errors (1), and no overlay is written for the folder; the overlay leaves out `theme` and the account keeps its own; the dry-run preview renders with the new overlay and says the status line shows the files as they are; an account that changed a shared hook entry from inside gets the warning that names the list |
+| T36 | `sync --adopt` | a hand-edited account is kept by plain sync; `--dry-run` names the keys and writes nothing; `--adopt` writes only the additions (mode 600, folder 700), the account keeps them and the shared rule, nothing is reported as changed, `status` shows it in step, and `--force` afterwards keeps the additions; an account that removed a shared rule gets the warning and the rule back; a second `--adopt` adopts nothing; `--adopt` with no slug, outside sync, with `--force` for another account, or with a path is a usage error (2); an unknown account and a folder that is not registered are errors (1), and no overlay is written for the folder; the overlay leaves out `theme` and the account keeps its own; the dry-run preview renders with the new overlay and says the status line shows the files as they are; an account that changed a shared hook entry from inside gets the warning that names the list, and an own entry beside a shared one with the same matcher gets none; an account file that is not JSON gives a plain error with no traceback |
 
 Version: 1.7.0 everywhere.
