@@ -2,6 +2,7 @@
 title: A settings layer for each account
 summary: You can now give one account its own settings, and a re-sync no longer removes them.
 type: feat
+pr: https://github.com/hanslemm/claude-multi/pull/6
 ---
 ## For everyone
 
