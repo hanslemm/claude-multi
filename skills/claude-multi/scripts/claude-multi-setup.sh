@@ -51,7 +51,7 @@
 # shellcheck disable=SC2004,SC2016,SC2018,SC2019  # $i in indices is deliberate (bash 3.2 style); literal-$ strings are intended
 set -u
 
-VERSION="1.6.1"
+VERSION="1.6.2"
 SCRIPT_NAME="claude-multi-setup.sh"
 
 [ -n "${HOME:-}" ] || { printf 'error: HOME is not set\n' >&2; exit 1; }
@@ -1131,7 +1131,8 @@ gen_aliases() { # → stdout
 #                           login | update | setup | relink … passed to ~/.claude-multi/claude-multi-setup.sh
 #
 # cuse also exports CLAUDE_MULTI_ACCOUNT=<slug> (for a prompt: \${CLAUDE_MULTI_ACCOUNT:+[\$CLAUDE_MULTI_ACCOUNT] });
-# cuse default unsets it. Sourcing this file sets neither variable.
+# and CLAUDE_CODE_RESUME_HINT_COMMAND=claude-<slug>, so that Claude Code's exit hint names the launcher.
+# cuse default unsets all three. Sourcing this file sets none of them.
 #
 # cuse, cwho, claude-multi and every claude-<slug> load this file first when its variables or helpers are missing:
 # a shell can inherit those functions without the rest of it (Claude Code's own tool shell does).
@@ -1227,7 +1228,7 @@ cuse() { # <slug|slot|default>
   fi
   case "$want" in
     default | off | -)
-      unset CLAUDE_CONFIG_DIR CLAUDE_MULTI_ACCOUNT
+      unset CLAUDE_CONFIG_DIR CLAUDE_MULTI_ACCOUNT CLAUDE_CODE_RESUME_HINT_COMMAND
       _claude_multi_follow
       printf '%s\n' 'This terminal: default (~/.claude)'
       return 0 ;;
@@ -1241,6 +1242,7 @@ cuse() { # <slug|slot|default>
   slot=${line%% *}; rest=${line#* }; slug=${rest%% *}; email=${rest#* }
   export CLAUDE_CONFIG_DIR="$CLAUDE_MULTI_ACCOUNTS_ROOT/$slug"
   export CLAUDE_MULTI_ACCOUNT="$slug"
+  export CLAUDE_CODE_RESUME_HINT_COMMAND="claude-$slug"   # §20: the exit hint names a command that works in any terminal
   _claude_multi_follow
   printf '%s\n' "This terminal: $slug ($email)  CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"
   _claude_multi_logged_in "$slug" || printf '%s\n' "  not logged in yet: run  claude-multi login $slug"
@@ -1281,7 +1283,8 @@ claude-multi() { # <verb> [args…] — a function, so `use` can change THIS she
       printf '%s\n' \
         'claude-multi <verb> [args…] — one Claude Code login per terminal' \
         '' \
-        '  use <slug|slot>       pin this terminal to that account (exports CLAUDE_CONFIG_DIR + CLAUDE_MULTI_ACCOUNT)' \
+        '  use <slug|slot>       pin this terminal to that account (exports CLAUDE_CONFIG_DIR, CLAUDE_MULTI_ACCOUNT' \
+        '                        and CLAUDE_CODE_RESUME_HINT_COMMAND)' \
         '  use default           unpin: back to ~/.claude' \
         '  who                   which account this terminal is on, and every account with its login state' \
         '  status [--verify]     read-only report; --verify asks claude auth status per account' \
@@ -1347,6 +1350,17 @@ fi
 # API. CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_AUTH_TOKEN override the directory's login the same way.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
 CLAUDE_CONFIG_DIR="\$dir"; export CLAUDE_CONFIG_DIR
+# §20: the name Claude Code prints in "Resume this session with:" at exit. Its own \`claude … --resume <id>\` leaves
+# the account out, so it finds the session only in a terminal pinned to it.
+CLAUDE_CODE_RESUME_HINT_COMMAND="claude-$1"; export CLAUDE_CODE_RESUME_HINT_COMMAND
+# Not for a session started with --worktree: only Claude Code's own hint names the worktree, and without it the
+# session goes on in the main checkout, with no warning.
+for arg in "\$@"; do
+  case "\$arg" in
+    --) break ;;
+    --worktree | --worktree=* | -w*) unset CLAUDE_CODE_RESUME_HINT_COMMAND; break ;;
+  esac
+done
 # §17: give the default account a link to every shared entry it lacks. Silent, and never in the way of the launch.
 [ -x "\$HOME/.claude-multi/$SCRIPT_NAME" ] && "\$HOME/.claude-multi/$SCRIPT_NAME" link-default >/dev/null 2>&1
 # Root options must precede any subcommand, and --settings sits right after the VARIADIC
