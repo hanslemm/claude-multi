@@ -102,7 +102,7 @@ any terminal. This needs Claude Code 2.1.323 or later; an older version prints `
 which finds the session only in a terminal pinned to that account. Flags you typed yourself are not in
 the printed command, so add them again.
 
-A launcher that you start with `--worktree` (or `-w`) is the exception. It leaves Claude Code's own command,
+A launcher that you start with `--worktree` (or `-w`, `-cw`) is the exception. It leaves Claude Code's own command,
 `claude … --worktree "<name>" --resume <id>`, because only that one names the worktree. Type `claude-<slug>`
 in place of `claude` and run it in the same repository. Plain `claude --worktree` after `cuse` prints
 `claude-<slug> --resume <id>`, which goes on in the main checkout: add `--worktree <name>` yourself. Check the
