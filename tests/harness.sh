@@ -126,7 +126,8 @@ make_fixtures() {
   # stub claude: `auth login --email <x>` and `auth status` (§12.2/12.3) are recorded in $HOME/stub-claude.log and
   # answered from a marker file $CLAUDE_CONFIG_DIR/.stub-logged-in (login creates it; $HOME/stub-login-fails makes
   # login exit 1 instead; STUB_LOGIN_AS=<email> makes the marker — and so `auth status` — name that email instead of
-  # the --email one). Every other invocation prints the two §10 lines, byte-identical to v1.0 (T14 asserts them).
+  # the --email one). Every other invocation prints the two §10 lines, byte-identical to v1.0 (T14 asserts them),
+  # and a third one with the command name for the exit hint (§20).
   cat > "$FIX/claude" <<'EOF'
 #!/bin/sh
 # stub claude: prints what a launcher handed it, exactly as docs/design.md §10 says; `auth login` / `auth status`
@@ -156,6 +157,7 @@ if [ "${1-}" = auth ]; then
 fi
 printf 'stub claude CLAUDE_CONFIG_DIR=%s KEY=%s ARGS=%s\n' "${CLAUDE_CONFIG_DIR-<unset>}" "${ANTHROPIC_API_KEY-<unset>}" "$*"
 printf 'stub env AUTH_TOKEN=%s OAUTH=%s\n' "${ANTHROPIC_AUTH_TOKEN-<unset>}" "${CLAUDE_CODE_OAUTH_TOKEN-<unset>}"
+printf 'stub hint=%s\n' "${CLAUDE_CODE_RESUME_HINT_COMMAND-<unset>}"
 EOF
 
   # stub curl (T23): serves CLAUDE_MULTI_UPDATE_URL=file://… — copies the file to the -o target (stdout without -o),
@@ -314,20 +316,22 @@ EOF
 cfg() { printf '%s\n' "${CLAUDE_CONFIG_DIR-<unset>}" > "$P/$1.cfg"; }
 acct() { printf '%s\n' "${CLAUDE_MULTI_ACCOUNT-<unset>}" > "$P/$1.acct"; }
 exported() { sh -c 'printf "%s|%s\n" "${CLAUDE_CONFIG_DIR-<unset>}" "${CLAUDE_MULTI_ACCOUNT-<unset>}"' > "$P/$1.exported"; }
-unset CLAUDE_CONFIG_DIR CLAUDE_MULTI_ACCOUNT
+hint() { claude | grep '^stub hint=' > "$P/$1.hint"; }   # what plain `claude`, a child process, is told
+unset CLAUDE_CONFIG_DIR CLAUDE_MULTI_ACCOUNT CLAUDE_CODE_RESUME_HINT_COMMAND
 . "$HOME/.claude-multi/aliases.sh" > "$P/source.out" 2> "$P/source.err"; echo $? > "$P/source.rc"
-cfg after-source; acct after-source
+cfg after-source; acct after-source; hint after-source
 type claude-multi > "$P/type.out" 2>&1
 claude-multi who > "$P/who.out" 2> "$P/who.err"; echo $? > "$P/who.rc"
 cwho > "$P/cwho.out" 2> "$P/cwho.err"
 claude-multi use info > "$P/use.out" 2> "$P/use.err"; echo $? > "$P/use.rc"
-cfg use; acct use; exported use
+cfg use; acct use; exported use; hint use
+claude-hans-mail > "$P/other-launcher.out" 2>&1
 claude-multi who > "$P/who-pinned.out" 2>&1
 cwho > "$P/cwho-pinned.out" 2>&1
 claude-multi status > "$P/status.out" 2> "$P/status.err"; echo $? > "$P/status.rc"
 "$HOME/.claude-multi/claude-multi-setup.sh" status > "$P/status-direct.out" 2> "$P/status-direct.err"
 claude-multi use default > "$P/default.out" 2> "$P/default.err"; echo $? > "$P/default.rc"
-cfg default; acct default; exported default
+cfg default; acct default; exported default; hint default
 cuse hans-mail > "$P/cuse.out" 2>&1; echo $? > "$P/cuse.rc"
 acct cuse; exported cuse
 cuse default > /dev/null 2>&1
@@ -1080,6 +1084,11 @@ t19_assert_shell() { # label
   assert_eq "[$L] use info: CLAUDE_CONFIG_DIR set" "$acc/info" "$(cat "$P/use.cfg" 2>/dev/null)"
   assert_eq "[$L] use info: CLAUDE_MULTI_ACCOUNT=info" "info" "$(cat "$P/use.acct" 2>/dev/null)"
   assert_eq "[$L] use info: both variables EXPORTED (seen by a child sh)" "$acc/info|info" "$(cat "$P/use.exported" 2>/dev/null)"
+  # §20: the exit hint of plain `claude` names the launcher of the pinned account
+  assert_eq "[$L] sourcing sets no resume-hint command" "stub hint=<unset>" "$(cat "$P/after-source.hint" 2>/dev/null)"
+  assert_eq "[$L] use info: plain claude hints claude-info" "stub hint=claude-info" "$(cat "$P/use.hint" 2>/dev/null)"
+  assert_file_line "[$L] pinned to info, another launcher hints its own name" "$P/other-launcher.out" "stub hint=claude-hans-mail"
+  assert_eq "[$L] use default: the resume-hint command is unset" "stub hint=<unset>" "$(cat "$P/default.hint" 2>/dev/null)"
   assert_same_file "[$L] claude-multi who ≡ cwho (pinned)" "$P/cwho-pinned.out" "$P/who-pinned.out"
   assert_first_line "[$L] who pinned first line" "$P/who-pinned.out" "This terminal: info (info@corp.test)  CLAUDE_CONFIG_DIR=$acc/info"
   # status passthrough ≡ the script's own status (same pinned terminal, same install path)
@@ -1104,6 +1113,7 @@ t19_assert_shell() { # label
   assert_eq "[$L] claude-multi help exits 0" "0" "$(cat "$P/help.rc" 2>/dev/null)"
   assert_file_empty "[$L] help prints nothing on stderr" "$P/help.err"
   assert_file_matches "[$L] help: verb table has use" "$P/help.out" '(^|[^a-z-])use([^a-z-]|$)'
+  assert_file_has "[$L] help: use names the resume-hint variable (§20)" "$P/help.out" "CLAUDE_CODE_RESUME_HINT_COMMAND"
   assert_file_matches "[$L] help: verb table has who" "$P/help.out" '(^|[^a-z-])who([^a-z-]|$)'
   assert_file_matches "[$L] help: verb table has login" "$P/help.out" '(^|[^a-z-])login([^a-z-]|$)'
   assert_file_matches "[$L] help: verb table has update" "$P/help.out" '(^|[^a-z-])update([^a-z-]|$)'
@@ -1686,6 +1696,27 @@ case_T27() { # executable launchers (§15): a real file per account, the functio
     "CLAUDE_CONFIG_DIR=$H/.claude-accounts/alice"
   assert_file_has "launcher passed the argument through" "$T/launch.out" "hello"
   assert_file_has "launcher handed on the shared mcp config" "$T/launch.out" "mcp.json"
+
+  # §20: "Resume this session with:" at exit must print this launcher, whatever name the environment carried in.
+  assert_file_line "launcher names itself for the resume hint" "$T/launch.out" "stub hint=claude-alice"
+  env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" CLAUDE_CODE_RESUME_HINT_COMMAND=claude-bob \
+    "$bin/claude-alice" > "$T/launch-hint.out" 2>&1
+  assert_file_line "launcher replaces an inherited resume-hint name" "$T/launch-hint.out" "stub hint=claude-alice"
+
+  # §20: a session started with --worktree keeps Claude Code's own hint, the only one that names the worktree:
+  # `claude-alice --resume <id>` would go on in the main checkout. Also over a name that cuse exported.
+  local wt
+  for wt in '--worktree' '--worktree feat' '--worktree=feat' '-w' '-w feat' '-wfeat' '--model haiku -w feat'; do
+    # shellcheck disable=SC2086  # $wt holds several arguments
+    env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" CLAUDE_CODE_RESUME_HINT_COMMAND=claude-bob \
+      "$bin/claude-alice" $wt > "$T/launch-wt.out" 2>&1
+    assert_file_line "launcher leaves the hint to Claude Code for: $wt" "$T/launch-wt.out" "stub hint=<unset>"
+    assert_file_has "launcher passes on: $wt" "$T/launch-wt.out" "settings.json $wt"
+  done
+  env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" "$bin/claude-alice" 'fix the --worktree flag' > "$T/launch-wt.out" 2>&1
+  assert_file_line "a prompt that mentions --worktree is not the flag" "$T/launch-wt.out" "stub hint=claude-alice"
+  env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" "$bin/claude-alice" -- -w > "$T/launch-wt.out" 2>&1
+  assert_file_line "after -- nothing is a flag" "$T/launch-wt.out" "stub hint=claude-alice"
 
   # ANTHROPIC_API_KEY outranks the subscription login; the launcher must remove it.
   env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" \

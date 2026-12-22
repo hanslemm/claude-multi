@@ -352,7 +352,7 @@ the git tag (`v1.1.0`). The script's `--version` prints it bare.
 | `add`, `remove`, `status`, `login`, `update`, `setup`, `relink`, `--dry-run`, … | `"$CLAUDE_MULTI_SETUP" "$@"` (every other argument list is passed through verbatim; `relink` maps to `setup --relink`) |
 | `help`, `-h`, `--help`, no argument | prints the verb table above on stdout, exit 0 |
 
-`cuse` additionally exports `CLAUDE_MULTI_ACCOUNT=<slug>`; `cuse default` unsets it together with
+`cuse` additionally exports `CLAUDE_MULTI_ACCOUNT=<slug>` (and, since §20, `CLAUDE_CODE_RESUME_HINT_COMMAND`); `cuse default` unsets it together with
 `CLAUDE_CONFIG_DIR`. Sourcing `aliases.sh` never sets either. The README shows a prompt snippet
 (`${CLAUDE_MULTI_ACCOUNT:+[$CLAUDE_MULTI_ACCOUNT] }`) and a Claude Code `statusLine` hint that reads the
 basename of `CLAUDE_CONFIG_DIR`.
@@ -1024,3 +1024,52 @@ heredoc it is written out. T34 counts it: three plus one per account.
 | T34 | a shell sources `aliases.sh`; before every call a `forget` unsets the four `CLAUDE_MULTI_*` variables and every `_claude_multi_*` function; bash and zsh | the helpers and the variable are gone; `claude-multi --version` prints the version, `claude-multi status` reaches the installed script, `cwho` names the terminal and lists the accounts, `cuse <slug>` pins it, `claude-<slug> hello` runs claude as that account with its argument, `cuse default` unpins, each with exit 0 and nothing on stderr; with `aliases.sh` moved away `claude-multi status` exits 1, names the file, prints nothing else, and the shell runs on. Run against the 1.6.0 script the case fails with the four messages of the table above |
 
 Version: 1.6.1 everywhere.
+
+## 20. v1.6.2 — the exit hint names the launcher
+
+(§19 is the settings layer per account, which is on its own branch.)
+
+At exit Claude Code prints "Resume this session with:" and a command. It builds the command from the word
+`claude` and the flags it was started with; the name it was started under does not count (an `argv[0]` of
+`claude-info` changed nothing). So a launcher session ended with
+
+```text
+claude --mcp-config …/.claude-shared/mcp.json --settings …/.claude-shared/settings.json --resume <id>
+```
+
+which leaves out `CLAUDE_CONFIG_DIR`. Sessions are per account (§13), so in an unpinned terminal that
+command looks in `~/.claude` and does not find the session.
+
+Claude Code 2.1.323 added `CLAUDE_CODE_RESUME_HINT_COMMAND`: a wrapper sets it to its own name, and the hint
+is `<name> --resume <id>`. Measured 2026-12-22 on 2.1.355, in a pseudo-terminal:
+
+- the hint is `claude-<slug> --resume <id>`, without the two shared flags, which the launcher adds again;
+- flags the user typed (`--model haiku`) are left out as well;
+- a command that Claude Code runs does not inherit the variable;
+- it changes the exit hint only: `/branch` still prints `claude -r <id>`, and `--bg` prints `claude attach <id>`
+  and the like.
+
+The launcher exports it, over any value it inherits. `cuse <slug>` exports it too, because plain `claude` in a
+pinned terminal prints a command that works only there; `cuse default` unsets it. A slug holds only
+`a-z`, `0-9` and `-`, which fits the names Claude Code accepts (`^\w[\w-]*$`). An older Claude Code ignores
+the variable and prints what it printed before.
+
+A launcher started with `--worktree`, `--worktree=…` or `-w…` (before a `--`) unsets the variable. When the
+user keeps the worktree at exit, Claude Code records the session as outside it, and its own hint makes up for
+that with `--worktree "<name>"`. The variable holds a command name only, so with it that part is lost:
+`claude-<slug> --resume <id>` went on in the main checkout, with no warning (measured on 2.1.355). Its own hint
+without the account fails with an error in an unpinned terminal, which is the safer of the two. Two gaps stay,
+both in the README: plain `claude --worktree` under `cuse` (a variable cannot see arguments), and a session that
+enters a worktree after its start (not measured).
+
+Not chosen: the shared `settings.json` (Claude Code ignores the variable in an `env` block, and one file cannot
+name four launchers), and a second line printed by the shell function after exit (the wrong command would still
+be there, and a launcher started as a file has no function around it).
+
+| # | Case | Asserts |
+|---|---|---|
+| T27 | launcher file with an empty environment, and with another launcher's name in it | claude gets `claude-alice` both times |
+| T27 | launcher file with `--worktree` or `-w` in seven forms, over an inherited name; a prompt that mentions the flag; `-- -w` | unset, with the arguments passed on; `claude-alice` for the last two |
+| T19 | `aliases.sh` sourced; `use info`; another launcher in that terminal; `use default` | unset; `claude-info`; the other launcher's own name; unset |
+
+Version: 1.6.2 everywhere.
