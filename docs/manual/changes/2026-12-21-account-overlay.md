@@ -20,6 +20,7 @@ that file.
 - An overlay that is not one JSON object (also a file with two JSON values) is refused, and the account file
   stays as it is.
 - `status` shows how many accounts have an overlay.
+- Every `python3` call runs in isolated mode, so a `json.py` in the current folder is never imported.
 
 ## How it fits
 

@@ -2406,6 +2406,11 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   err_has "the unreadable file is named" "--adopt: cannot read $a or the shared settings as JSON objects"
   err_lacks "no Python traceback" "Traceback"
   cp "$T/a.keep" "$a"
+  # a json.py in the folder the user runs it from is not imported: every python3 call runs isolated (-I)
+  mkdir -p "$T/cwd" && printf 'open(%s, "w").write("hijacked")\n' "'$T/hijacked'" > "$T/cwd/json.py"
+  ( cd "$T/cwd" && run_script -- sync --adopt alice --dry-run && printf '%s' "$RC" > "$T/cwd.rc" )
+  assert_eq "adopt from a folder with a json.py: exit 0" "0" "$(cat "$T/cwd.rc")"
+  assert_absent "the json.py of the current folder is not imported" "$T/hijacked"
   assert_rc_untouched
 }
 

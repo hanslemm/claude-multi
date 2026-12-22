@@ -583,7 +583,7 @@ mcp_server_count() { # json-file → count of .mcpServers keys ('' if unreadable
   if command -v jq >/dev/null 2>&1; then
     jq -r '(.mcpServers // {}) | length' "$1" 2>/dev/null
   elif command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("mcpServers") or {}))' "$1" 2>/dev/null
+    python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("mcpServers") or {}))' "$1" 2>/dev/null
   fi
 }
 
@@ -591,7 +591,7 @@ write_mcp_json() { # dest ← {"mcpServers": <from SEED_JSON>}
   if command -v jq >/dev/null 2>&1; then
     jq '{mcpServers: (.mcpServers // {})}' "$SEED_JSON" > "$1"
   elif command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({"mcpServers": d.get("mcpServers") or {}}, open(sys.argv[2],"w"), indent=2); open(sys.argv[2],"a").write("\n")' "$SEED_JSON" "$1"
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({"mcpServers": d.get("mcpServers") or {}}, open(sys.argv[2],"w"), indent=2); open(sys.argv[2],"a").write("\n")' "$SEED_JSON" "$1"
   else
     return 1
   fi
@@ -693,7 +693,7 @@ json_to_rows() { # json-file → "slot<TAB>email" lines
     jq -r '.accounts[]? | select(.email != null) | "\(.number)\t\(.email)"' "$1" 2>/dev/null && return 0
   fi
   if command -v python3 >/dev/null 2>&1; then
-    python3 - "$1" <<'PY' 2>/dev/null && return 0
+    python3 -I - "$1" <<'PY' 2>/dev/null && return 0
 import json, sys
 d = json.load(open(sys.argv[1]))
 for a in d.get("accounts", []):
@@ -1524,7 +1524,7 @@ json_deepmerge() { # left-file right-file → stdout. Objects merge recursively,
         else y end;
       dm($a[0]; $b[0])'
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$1" "$2" <<'PY'
+    python3 -I - "$1" "$2" <<'PY'
 import json, sys
 def dm(x, y):
     if isinstance(x, dict) and isinstance(y, dict):
@@ -1551,7 +1551,7 @@ settings_untouched() { # file → true when every top-level key is theme or $sch
   if command -v jq >/dev/null 2>&1; then
     keys=$(jq -r 'if type=="object" then keys[] else "!" end' "$1" 2>/dev/null) || return 1
   elif command -v python3 >/dev/null 2>&1; then
-    keys=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.keys()) if isinstance(d,dict) else "!")' "$1" 2>/dev/null) || return 1
+    keys=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.keys()) if isinstance(d,dict) else "!")' "$1" 2>/dev/null) || return 1
   else
     tr -d ' \n\t\r' < "$1" | grep -qE '^\{("(theme|\$schema)":"[^"]*",?)*\}$'; return $?
   fi
@@ -1565,7 +1565,7 @@ overlay_file() { # slug → its overlay path; in a dry run of --adopt, the overl
 
 overlay_is_object() { # file → true when the file is one JSON object (the only overlay shape a merge cannot turn into a whole-file replacement)
   if command -v jq >/dev/null 2>&1; then jq -e -s 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1; return $?; fi   # -s: without it only the LAST value of the file decides, and the merge reads the first
-  if command -v python3 >/dev/null 2>&1; then python3 -B -c 'import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1])), dict) else 1)' "$1" 2>/dev/null; return $?; fi
+  if command -v python3 >/dev/null 2>&1; then python3 -I -B -c 'import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1])), dict) else 1)' "$1" 2>/dev/null; return $?; fi
   return 1
 }
 
@@ -1583,7 +1583,7 @@ settings_render() { # account-settings-file out-file [slug] → the shared file 
     fi
     jq '.' "$src" > "$out" 2>/dev/null && return 0
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$src" "$acct" > "$out" 2>/dev/null <<'PY' && return 0
+    python3 -I - "$src" "$acct" > "$out" 2>/dev/null <<'PY' && return 0
 import json, os, sys
 s = json.load(open(sys.argv[1]))
 if os.path.isfile(sys.argv[2]):
@@ -1774,7 +1774,7 @@ adopt_account() { # slug
   command -v python3 >/dev/null 2>&1 || die "--adopt needs python3"
   if [ -f "$ov" ] && ! overlay_is_object "$ov"; then die "--adopt: the overlay $ov is not one JSON object; fix or remove it first"; fi
   mk_tmp; new="$TMP_DIR/overlay.$slug.json"; report="$TMP_DIR/adopt.$slug.txt"
-  python3 -B - "$SHARED_DIR/settings.json" "$acct" "$ov" "$new" "$report" <<'PY' || die "--adopt: cannot read $acct or the shared settings as JSON objects"
+  python3 -I -B - "$SHARED_DIR/settings.json" "$acct" "$ov" "$new" "$report" <<'PY' || die "--adopt: cannot read $acct or the shared settings as JSON objects"
 import json, os, sys
 shared_p, acct_p, ov_p, new_p, rep_p = sys.argv[1:6]
 try:
