@@ -51,7 +51,7 @@
 # shellcheck disable=SC2004,SC2016,SC2018,SC2019  # $i in indices is deliberate (bash 3.2 style); literal-$ strings are intended
 set -u
 
-VERSION="1.7.0"
+VERSION="1.7.1"
 SCRIPT_NAME="claude-multi-setup.sh"
 
 [ -n "${HOME:-}" ] || { printf 'error: HOME is not set\n' >&2; exit 1; }
@@ -1365,11 +1365,11 @@ CLAUDE_CONFIG_DIR="\$dir"; export CLAUDE_CONFIG_DIR
 # the account out, so it finds the session only in a terminal pinned to it.
 CLAUDE_CODE_RESUME_HINT_COMMAND="claude-$1"; export CLAUDE_CODE_RESUME_HINT_COMMAND
 # Not for a session started with --worktree: only Claude Code's own hint names the worktree, and without it the
-# session goes on in the main checkout, with no warning.
+# session goes on in the main checkout, with no warning. -cw is -c and -w in one word.
 for arg in "\$@"; do
   case "\$arg" in
     --) break ;;
-    --worktree | --worktree=* | -w*) unset CLAUDE_CODE_RESUME_HINT_COMMAND; break ;;
+    --worktree | --worktree=* | -w* | -cw*) unset CLAUDE_CODE_RESUME_HINT_COMMAND; break ;;
   esac
 done
 # §17: give the default account a link to every shared entry it lacks. Silent, and never in the way of the launch.

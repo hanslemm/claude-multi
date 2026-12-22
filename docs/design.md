@@ -1145,3 +1145,18 @@ be there, and a launcher started as a file has no function around it).
 | T19 | `aliases.sh` sourced; `use info`; another launcher in that terminal; `use default` | unset; `claude-info`; the other launcher's own name; unset |
 
 Version: 1.6.2 everywhere.
+
+## 21. v1.7.1 — `-cw` is a worktree flag too
+
+Claude Code accepts short flags joined in one word: `-cw feat` is `-c -w feat`, "continue the last conversation
+of worktree `feat`". The rule of §20 looked for `-w…` only, so that session ended with
+`claude-<slug> --resume <id>` and went on in the main checkout. The launcher now treats `-cw…` as `-w…`.
+
+`-c` is the only short flag that needs this. `-p`, `-h` and `-v` start no session that prints the hint, and
+`-d`, `-n` and `-r` take the rest of the word as their value (`-dw` is the debug filter `w`).
+
+| # | Case | Asserts |
+|---|---|---|
+| T27 | launcher file with `-cw`, `-cw feat`, `-cwfeat`; with `-c` alone | unset, with the arguments passed on; `claude-alice` for `-c` |
+
+Version: 1.7.1 everywhere.

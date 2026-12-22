@@ -1707,7 +1707,8 @@ case_T27() { # executable launchers (§15): a real file per account, the functio
   # §20: a session started with --worktree keeps Claude Code's own hint, the only one that names the worktree:
   # `claude-alice --resume <id>` would go on in the main checkout. Also over a name that cuse exported.
   local wt
-  for wt in '--worktree' '--worktree feat' '--worktree=feat' '-w' '-w feat' '-wfeat' '--model haiku -w feat'; do
+  for wt in '--worktree' '--worktree feat' '--worktree=feat' '-w' '-w feat' '-wfeat' '-cw' '-cw feat' '-cwfeat' \
+    '--model haiku -w feat'; do
     # shellcheck disable=SC2086  # $wt holds several arguments
     env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" CLAUDE_CODE_RESUME_HINT_COMMAND=claude-bob \
       "$bin/claude-alice" $wt > "$T/launch-wt.out" 2>&1
@@ -1716,6 +1717,8 @@ case_T27() { # executable launchers (§15): a real file per account, the functio
   done
   env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" "$bin/claude-alice" 'fix the --worktree flag' > "$T/launch-wt.out" 2>&1
   assert_file_line "a prompt that mentions --worktree is not the flag" "$T/launch-wt.out" "stub hint=claude-alice"
+  env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" "$bin/claude-alice" -c > "$T/launch-wt.out" 2>&1
+  assert_file_line "-c alone is not the worktree flag" "$T/launch-wt.out" "stub hint=claude-alice"
   env -i HOME="$H" PATH="$H/bin:/usr/bin:/bin" "$bin/claude-alice" -- -w > "$T/launch-wt.out" 2>&1
   assert_file_line "after -- nothing is a flag" "$T/launch-wt.out" "stub hint=claude-alice"
 
