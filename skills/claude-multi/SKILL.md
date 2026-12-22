@@ -105,8 +105,8 @@ Explain, briefly:
 |---|---|
 | `claude-<slug> [args]` | start Claude Code as that account (any `claude` arguments pass through) |
 | `claude1`, `claude2`, … | the same, by slot number |
-| `cuse <slug\|slot>` / `claude-multi use <slug\|slot>` | pin THIS terminal to an account (`CLAUDE_CONFIG_DIR` and `CLAUDE_MULTI_ACCOUNT` exported); plain `claude`, and scripts that run `claude`, then use it |
-| `cuse default` / `claude-multi use default` | unpin; back to `~/.claude`; both variables unset |
+| `cuse <slug\|slot>` / `claude-multi use <slug\|slot>` | pin THIS terminal to an account (`CLAUDE_CONFIG_DIR`, `CLAUDE_MULTI_ACCOUNT` and `CLAUDE_CODE_RESUME_HINT_COMMAND` exported); plain `claude`, and scripts that run `claude`, then use it |
+| `cuse default` / `claude-multi use default` | unpin; back to `~/.claude`; all three variables unset |
 | `cwho` / `claude-multi who` | which account this terminal is on, plus the login state of every account |
 | `claude-multi status [--verify]` | script, cswap, shared dir, rc line, this terminal, every account, what to do next; `--verify` asks Claude Code instead of guessing |
 | `claude-multi login <slug\|slot\|email>` / `login --all` | log an account in (browser); `--all` = every account not logged in yet |

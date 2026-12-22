@@ -47,8 +47,8 @@ never copies a login.
 |---|---|
 | `claude-<slug> [args]` | start Claude Code as that account; extra arguments pass through to `claude`. Also a real executable at `~/.claude-multi/bin/claude-<slug>`, so cron, CI, editors and tools that take a command from configuration can use it too |
 | `claude1` … `claudeN` | the same, by slot number |
-| `cuse <slug\|slot>` | pin this terminal to an account (exports `CLAUDE_CONFIG_DIR` and `CLAUDE_MULTI_ACCOUNT`); plain `claude`, and any script that runs `claude`, then use it |
-| `cuse default` | unpin this terminal (back to `~/.claude`); both variables are unset |
+| `cuse <slug\|slot>` | pin this terminal to an account (exports `CLAUDE_CONFIG_DIR`, `CLAUDE_MULTI_ACCOUNT` and `CLAUDE_CODE_RESUME_HINT_COMMAND`); plain `claude`, and any script that runs `claude`, then use it |
+| `cuse default` | unpin this terminal (back to `~/.claude`); all three variables are unset |
 | `cwho` | which account this terminal is on, plus the login state of every account |
 | `claude-multi use <slug\|slot\|default>` | the same as `cuse` |
 | `claude-multi who` | the same as `cwho` |
@@ -95,6 +95,22 @@ Do not hand-roll the equivalent. The launcher unsets `ANTHROPIC_API_KEY`, `ANTHR
 `CLAUDE_CODE_OAUTH_TOKEN` before exec, because any of them outranks the account's subscription login
 in credential precedence — an inlined `env CLAUDE_CONFIG_DIR=… claude` that forgets them keeps working
 and quietly bills the API instead.
+
+When a session ends, Claude Code prints the command that resumes it. From a launcher, and from plain
+`claude` after `cuse`, that command is `claude-<slug> --resume <id>`: it names the account, so it works in
+any terminal. This needs Claude Code 2.1.323 or later; an older version prints `claude … --resume <id>`,
+which finds the session only in a terminal pinned to that account. Flags you typed yourself are not in
+the printed command, so add them again.
+
+A launcher that you start with `--worktree` (or `-w`) is the exception. It leaves Claude Code's own command,
+`claude … --worktree "<name>" --resume <id>`, because only that one names the worktree. Type `claude-<slug>`
+in place of `claude` and run it in the same repository. Plain `claude --worktree` after `cuse` prints
+`claude-<slug> --resume <id>`, which goes on in the main checkout: add `--worktree <name>` yourself. Check the
+folder as well when a session moved into a worktree after it started.
+
+Only that exit message changes. Other commands that Claude Code prints still start with plain `claude`, for
+example `claude -r <id>` after `/branch`, or `claude attach <id>` for a background session. In a terminal
+that is not pinned, type `claude-<slug>` in place of `claude`.
 
 `cuse` remains shell-only by necessity: it exports `CLAUDE_CONFIG_DIR` into the *calling* shell, which
 no separate process can do.
@@ -159,7 +175,7 @@ Two things decide whether a session prompts you:
 ## Prompt and status line
 
 `cuse` exports `CLAUDE_MULTI_ACCOUNT=<slug>` next to `CLAUDE_CONFIG_DIR` (and `cuse default` unsets
-both), so a prompt can show which account the terminal is pinned to. Put the line after the rc line
+it too), so a prompt can show which account the terminal is pinned to. Put the line after the rc line
 that sources `aliases.sh`:
 
 ```sh
@@ -294,7 +310,7 @@ terminal expecting the others to stay put.
 
 ### Does `cuse` affect other terminals?
 
-No. It exports two variables in the shell where you ran it. A new terminal starts unpinned (the
+No. It exports three variables in the shell where you ran it. A new terminal starts unpinned (the
 default account) unless your rc file runs `cuse` itself.
 
 ### Where do plugins go?
