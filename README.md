@@ -57,7 +57,7 @@ never copies a login.
 | `claude-multi status [--verify]` | script path, cswap, shared dir, rc line, this terminal, every account, what to do next; `--verify` asks `claude auth status` under each account dir instead of guessing from `.claude.json` (Claude Code may leave its own first-start `.claude.json` in a dir that was never started; harmless) |
 | `claude-multi login <slug\|slot\|email>` | log that account in: `claude auth login --email <email>` under its dir (opens a browser), then confirms with `claude auth status` |
 | `claude-multi login --all` | the same for every account that is not logged in yet, in slot order |
-| `claude-multi sync [--force [slug]] [--merge-local]` | copy the shared `settings.json` into every account's own file (permissions, auto mode, hooks); `--force` overwrites a copy edited through `/config`; `--merge-local` folds `~/.claude/settings.local.json` into the shared file first |
+| `claude-multi sync [--force [slug]] [--adopt <slug>] [--merge-local]` | copy the shared `settings.json`, plus the account's overlay `~/.claude-shared/accounts/<slug>.json` when it has one, into every account's own file (permissions, auto mode, hooks); `--force` overwrites a copy edited through `/config` (the overlay is kept); `--adopt <slug>` moves what that account's file has beyond the shared one into its overlay; `--merge-local` folds `~/.claude/settings.local.json` into the shared file first |
 | `claude-multi update [--dry-run]` | download the latest script from GitHub (`CLAUDE_MULTI_REF` picks a branch or tag), install it and re-run setup so `aliases.sh` gains any new commands |
 | `claude-multi setup [--dry-run] [--rc[=FILE]] [--no-input]` | (re)run setup; `claude-multi help` lists the verbs, `~/.claude-multi/claude-multi-setup.sh --help` the flags |
 | `claude-multi relink` | recreate the shared + memory + plugins symlinks inside the existing account dirs, move a repo's new memory folder into `~/.claude-shared/memory`, add the default account's links to new shared entries, and re-sync the settings (a repo that gained memory later; an account that moved its own `plugins/` aside) |
@@ -143,6 +143,10 @@ Two things decide whether a session prompts you:
   (keeping the account's theme), and `claude-multi sync` does it again whenever you change the shared
   file. A copy you edited inside that account (`/config`) is never overwritten unless you say
   `claude-multi sync --force <slug>`; `claude-multi status` counts `settings: <in sync>, <pending>, <modified>`.
+  A setting for one account only goes in `~/.claude-shared/accounts/<slug>.json` (an overlay, v1.7): every
+  sync merges it on top of the shared file for that account, `--force` included. Hooks and allow rules
+  there work on both launch paths; a single value (`model`) only for bare `claude` under `cuse`.
+  `claude-multi sync --adopt <slug>` moves an account's hand edits into its overlay once.
 - **`~/.claude/settings.local.json`** (user-level hooks and env) is folded into the shared file at
   first setup, or later with `claude-multi sync --merge-local`. Files the tool writes here are mode 600.
 - **Never answer "Block" to the outside-read prompt.** It writes `permissions.blockReadsOutsideWorkingDirectories: true`

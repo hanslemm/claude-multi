@@ -112,7 +112,7 @@ Explain, briefly:
 | `claude-multi login <slug\|slot\|email>` / `login --all` | log an account in (browser); `--all` = every account not logged in yet |
 | `claude-multi add <email>` / `remove <email>` | register / drop an account (step 8) |
 | `claude-multi update [--dry-run]` | fetch the latest script from GitHub, install it, re-run setup |
-| `claude-multi sync [--force [slug]] [--merge-local]` | copy the shared `settings.json` into every account's own file, so bare `claude` after `cuse` has the same permissions and auto mode; `--force` overwrites a copy edited via `/config`; `--merge-local` folds `~/.claude/settings.local.json` into the shared file |
+| `claude-multi sync [--force [slug]] [--adopt <slug>] [--merge-local]` | copy the shared `settings.json` (plus that account's overlay `~/.claude-shared/accounts/<slug>.json`) into every account's own file, so bare `claude` after `cuse` has the same permissions and auto mode; `--force` overwrites a copy edited via `/config` and keeps the overlay; `--adopt <slug>` moves that account's own edits into its overlay; `--merge-local` folds `~/.claude/settings.local.json` into the shared file |
 | `claude-multi relink` | recreate the shared + memory + plugins symlinks, move a repo's new memory folder into `~/.claude-shared/memory`, add the default account's links to new shared entries, re-sync the settings (a repo that gained memory later; an account whose own `plugins/` was moved aside) |
 | `claude-multi link-default [--dry-run]` | give `~/.claude` a link to every shared command, agent, skill and output style it has no name for; every launcher and `cuse` run it, so it is rarely typed |
 | `claude-multi help` | the verb table |
@@ -125,7 +125,14 @@ The default account sees the shared `commands/`, `agents/`, `skills/` and `outpu
 
 Per account, never shared: the login, `.claude.json` (sessions, per-project trust, MCP servers added with `claude mcp add`), history, and — Claude Code's own design, the registry lives inside the config dir — the `claude agents` fleet view, background jobs, `/tasks`, `--resume` and the daemon: a view opened as one account lists only that account's sessions.
 
-Settings changes go in `~/.claude-shared/settings.json`, then `claude-multi sync` (or `$SETUP sync --no-input`) copies them into every account's own file; the launchers pass the shared file as `--settings` regardless. A change made through `/config` inside one account lands in that account's own file, is not shared, and stops that account being synced until `sync --force <slug>`. Trust is per account per repository: the user accepts the trust dialog once per repo in each account, and until then that repo's `.claude/settings.json` allow rules are ignored.
+Settings changes go in `~/.claude-shared/settings.json`, then `claude-multi sync` (or `$SETUP sync --no-input`) copies
+them into every account's own file; the launchers pass the shared file as `--settings` regardless. A change made through
+`/config` inside one account lands in that account's own file, is not shared, and stops that account being synced until
+`sync --force <slug>`. A setting meant for one account only goes in its overlay `~/.claude-shared/accounts/<slug>.json`;
+`$SETUP sync --adopt <slug> --no-input` moves its current hand edits there (ask the user first: it rewrites that
+account's file, and it names any shared entry the account had removed, which comes back). Trust is per account per
+repository: the user accepts the trust dialog once per repo in each account, and until then that repo's
+`.claude/settings.json` allow rules are ignored.
 
 ### 8. Later: add or remove an account
 

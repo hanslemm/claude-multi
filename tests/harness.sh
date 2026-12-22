@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/harness.sh — the test matrix of docs/design.md §10 (T1–T18) + §12.6 (T19–T23) + §13.4 (T24–T25) + §14.3 (T26) + §15.3 (T27)
-# + §16.9 (T12 rewritten, T28–T32) + §17.6 (T33) + §18 (T34)
+# + §16.9 (T12 rewritten, T28–T32) + §17.6 (T33) + §18 (T34) + §19 (T35–T36)
 # for claude-multi-setup.sh.
 #
 # Usage:  [SCRIPT=<path>] [TEST_BASH=<bash>] [KEEP=1] tests/harness.sh [T1 T2 …]
@@ -37,7 +37,7 @@ NL=$(printf '\nx'); NL=${NL%x}
 RC_LINE='[ -f "$HOME/.claude-multi/aliases.sh" ] && . "$HOME/.claude-multi/aliases.sh"'
 V1_RC_LINE='[ -f "$HOME/.claude-multi/aliases.zsh" ] && source "$HOME/.claude-multi/aliases.zsh"'
 SHARED_NAMES="CLAUDE.md commands agents skills output-styles"
-ALL_CASES="T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 T13 T14 T15 T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34"
+ALL_CASES="T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 T13 T14 T15 T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36"
 # §16.3: the two allow rules every settings file gains, so a memory write is pre-approved on both paths
 MEM_RULE_ACCT='Edit(~/.claude-accounts/*/projects/*/memory/**)'
 MEM_RULE_STORE='Edit(~/.claude-shared/memory/**)'
@@ -113,6 +113,7 @@ assert_same_file() { # desc a b  (byte-identical)
 }
 out_has()     { assert_file_has "$1" "$T/out" "$2"; }
 out_lacks()   { assert_file_lacks "$1" "$T/out" "$2"; }
+err_lacks()   { assert_file_lacks "$1" "$T/err" "$2"; }
 out_line()    { assert_file_line "$1" "$T/out" "$2"; }
 out_matches() { assert_file_matches "$1" "$T/out" "$2"; }
 err_has()     { assert_file_has "$1" "$T/err" "$2"; }
@@ -2245,6 +2246,176 @@ t34_assert_shell() { # label
   assert_file_empty "$label: … and prints nothing else" "$P/gone.out"
   assert_exists "$label: … and the shell lives on" "$P/alive"
 }
+case_T35() { # §19 overlay: ~/.claude-shared/accounts/<slug>.json is merged on top of the shared file for that account only
+  local sh="$H/.claude-shared/settings.json" a="$H/.claude-accounts/alice/settings.json" b="$H/.claude-accounts/hans-acme/settings.json"
+  local ov="$H/.claude-shared/accounts/alice.json"
+  assert_eq "the VERSION file names the script's version" "$(cat "$REPO_ROOT/VERSION")" "$("$RUN_BASH" "$SCRIPT" --version)"
+  set_cswap json
+  run_script -- setup
+  assert_rc "setup" 0
+  mkdir -p "$H/.claude-shared/accounts"
+  printf '%s\n' '{"model": "haiku", "permissions": {"allow": ["Bash(own:*)"]}, "hooks": {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": "own-guard"}]}]}}' > "$ov"
+  run_script -- sync
+  assert_rc "sync with an overlay" 0
+  out_has "alice synced with its overlay" "settings: alice synced (with its overlay)"
+  assert_file_has "alice has the overlay's allow rule" "$a" 'Bash(own:*)'
+  assert_file_has "alice keeps the shared allow rule" "$a" 'Bash(ls:*)'
+  assert_file_has "alice has the overlay's hook" "$a" 'own-guard'
+  assert_file_has "the overlay's single value wins" "$a" '"model": "haiku"'
+  assert_file_lacks "hans-acme does not get alice's overlay" "$b" 'Bash(own:*)'
+  run_script -- status
+  out_line "status counts the overlay" "settings: 4 in sync, 0 pending, 0 modified · 1 with an overlay"
+  stamp
+  run_script -- sync
+  out_line "a second sync writes nothing" "No changes — everything was already in place."
+  assert_eq "nothing newer after the second sync" "" "$(newer_than "$T/stamp")"
+  # --force keeps the overlay: this is what the layer is for
+  run_script -- sync --force alice
+  assert_rc "sync --force alice" 0
+  assert_file_has "--force keeps the overlay's rule" "$a" 'Bash(own:*)'
+  # a shared edit still propagates; the overlay's own single value still wins
+  jq '. + {model: "opus"}' "$sh" > "$T/sh.new" && cp "$T/sh.new" "$sh"
+  run_script -- sync
+  assert_file_has "alice keeps the overlay's model" "$a" '"model": "haiku"'
+  assert_file_has "hans-acme gets the shared model" "$b" '"model": "opus"'
+  # dry-run names the overlay and writes nothing
+  printf '%s\n' '{"model": "sonnet"}' > "$ov"
+  stamp
+  run_script -- sync --dry-run
+  out_has "dry-run names the overlay" "[dry-run] would sync the shared settings + its overlay into $a"
+  assert_eq "dry-run wrote nothing" "" "$(newer_than "$T/stamp")"
+  # an overlay that is not one JSON object is refused, and the account file is left as it is
+  cp "$a" "$T/a.before"
+  printf '%s\n' '["not", "an", "object"]' > "$ov"
+  run_script -- sync
+  assert_rc "sync with a broken overlay" 0
+  err_has "the broken overlay is named" "settings: alice not synced — its overlay $ov is not one JSON object"
+  assert_same_file "alice's file is unchanged" "$T/a.before" "$a"
+  printf '%s\n' '{not json' > "$ov"
+  run_script -- sync
+  err_has "an unreadable overlay is refused too" "settings: alice not synced"
+  assert_same_file "alice's file is still unchanged" "$T/a.before" "$a"
+  # more than one JSON value in the file: a check of the last value and a merge of the first would write the first one
+  # over the whole account file, or drop the second one in silence. Also an empty file: no value at all.
+  local bad
+  for bad in '["oops"]\n{"model": "haiku"}\n' '{"model": "haiku"}\n{"env": {"SECOND": "1"}}\n' '{"model": "haiku"}\n["oops"]\n' ''; do
+    printf "$bad" > "$ov"
+    run_script -- sync
+    assert_rc "sync with the overlay '$bad'" 0
+    err_has "refused: '$bad'" "settings: alice not synced — its overlay $ov is not one JSON object"
+    assert_same_file "alice's file is unchanged after '$bad'" "$T/a.before" "$a"
+    run_script -- sync --force alice
+    assert_same_file "--force does not write it either: '$bad'" "$T/a.before" "$a"
+    run_script -- sync --adopt alice
+    assert_rc "--adopt refuses it: '$bad'" 1
+    assert_eq "--adopt leaves the overlay as it is: '$bad'" "$(printf "$bad" | cksum)" "$(cksum < "$ov")"
+  done
+  # a credential in an overlay is named, never printed
+  printf '%s\n' '{"env": {"ANTHROPIC_API_KEY": "sk-test-not-real"}}' > "$ov"
+  run_script -- sync
+  err_has "a credential in the overlay is named" "$ov carries an API credential"
+  assert_false "the credential value is never printed" grep -q 'sk-test-not-real' "$T/out" "$T/err"
+  assert_rc_untouched
+}
+
+case_T36() { # §19 sync --adopt <slug>: an account's own additions move into its overlay once
+  local sh="$H/.claude-shared/settings.json" a="$H/.claude-accounts/alice/settings.json" b="$H/.claude-accounts/hans-acme/settings.json"
+  local ov="$H/.claude-shared/accounts/alice.json"
+  set_cswap json
+  run_script -- setup
+  assert_rc "setup" 0
+  # alice gains her own rule, env and hook by hand: a copy the plain sync keeps
+  jq '.permissions.allow += ["Bash(own:*)"] | .env = ((.env // {}) + {OWN_VAR: "1"}) | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{"matcher": "Read", "hooks": [{"type": "command", "command": "own-guard"}]}]) | .theme = "light-daltonized"' "$a" > "$T/a.new" && cp "$T/a.new" "$a"
+  run_script -- sync
+  out_has "alice is kept before the adopt" "settings: alice modified since the last sync — kept"
+  # dry-run: names what it would adopt, writes nothing
+  stamp
+  run_script -- sync --adopt alice --dry-run
+  assert_rc "adopt --dry-run" 0
+  out_has "dry-run names the overlay write" "[dry-run] would write alice's own settings (env, hooks, permissions) into $ov"
+  out_has "the dry-run preview renders with the new overlay: alice's file is already the result" "settings: alice already in sync"
+  out_lacks "the dry-run preview does not read as if alice's edits are dropped" "would overwrite $a"
+  out_has "the dry-run status line says it shows the files as they are" "(dry run: the line below shows the files as they are now, before the changes above)"
+  out_line "the dry-run status line counts no overlay yet: alice is still modified" "settings: 3 in sync, 0 pending, 1 modified"
+  assert_absent "dry-run wrote no overlay" "$ov"
+  assert_eq "dry-run wrote nothing" "" "$(newer_than "$T/stamp")"
+  run_script -- sync --adopt alice
+  assert_rc "adopt alice" 0
+  out_has "adopt reports the keys" "adopt: alice — into $ov: env, hooks, permissions"
+  assert_mode "the overlay is mode 600" "$ov" "-rw-------"
+  assert_mode "the overlay dir is mode 700" "$H/.claude-shared/accounts" "drwx------"
+  assert_file_has "the overlay has alice's rule" "$ov" 'Bash(own:*)'
+  assert_file_lacks "the overlay does not copy the shared rule" "$ov" 'Bash(ls:*)'
+  assert_file_lacks "the overlay leaves the theme out (the render keeps it)" "$ov" 'theme'
+  assert_eq "alice keeps her own theme" "light-daltonized" "$(jq -r .theme "$a")"
+  assert_file_has "alice keeps her rule" "$a" 'Bash(own:*)'
+  assert_file_has "alice keeps her hook" "$a" 'own-guard'
+  assert_file_has "alice keeps the shared rule" "$a" 'Bash(ls:*)'
+  assert_file_lacks "nothing of alice's is reported as changed" "$T/err" "differ from its current file"
+  run_script -- status
+  out_line "alice is in step after the adopt" "settings: 4 in sync, 0 pending, 0 modified · 1 with an overlay"
+  run_script -- sync --force alice
+  assert_file_has "--force after the adopt keeps alice's rule" "$a" 'Bash(own:*)'
+  # an account that removed a shared rule: the removal cannot be adopted, and it is named
+  jq '.permissions.allow = ["Bash(z:*)"]' "$b" > "$T/b.new" && cp "$T/b.new" "$b"
+  run_script -- sync --adopt hans-acme
+  assert_rc "adopt hans-acme" 0
+  err_has "the removed shared rule is named" "adopt: after the re-sync, hans-acme's settings differ from its current file in: permissions"
+  assert_file_has "hans-acme keeps its own rule" "$b" 'Bash(z:*)'
+  assert_file_has "the shared rule comes back" "$b" 'Bash(ls:*)'
+  # an account that changed a shared entry from inside: named, because the shared part is then listed twice
+  jq '.hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{"matcher": "Glob", "hooks": [{"type": "command", "command": "shared-hook"}]}])' "$sh" > "$T/sh.new" && cp "$T/sh.new" "$sh"
+  run_script -- sync --force hans-acme
+  jq '(.hooks.PreToolUse[] | select(.matcher == "Glob") | .hooks) += [{"type": "command", "command": "acme-hook"}]' "$b" > "$T/b.new" && cp "$T/b.new" "$b"
+  run_script -- sync --adopt hans-acme
+  assert_rc "adopt a changed shared entry" 0
+  err_has "the changed shared entry is named" "adopt: hans-acme changed a shared entry from inside (in: hooks.PreToolUse)"
+  # an account that adds its OWN entry beside a shared one with the same matcher changed nothing inside: no warning
+  run_script -- sync --force alice
+  jq '.hooks.PreToolUse += [{"matcher": "Glob", "hooks": [{"type": "command", "command": "alice-glob"}]}]' "$a" > "$T/a.new" && cp "$T/a.new" "$a"
+  run_script -- sync --adopt alice
+  assert_rc "adopt an own entry beside a shared one" 0
+  err_lacks "an own entry beside a shared one is not called a change from inside" "changed a shared entry from inside"
+  assert_file_has "the own entry is adopted" "$ov" 'alice-glob'
+  assert_eq "the shared Glob entry and alice's own are both in her file, once each" "2" "$(jq '[.hooks.PreToolUse[] | select(.matcher == "Glob")] | length' "$a")"
+  # nothing to adopt
+  run_script -- sync --adopt alice
+  out_has "nothing beyond the shared file and the overlay" "adopt: alice has nothing beyond the shared settings and its overlay"
+  # usage errors
+  run_script -- sync --adopt
+  assert_rc "--adopt with no slug" 2
+  run_script -- setup --adopt alice
+  assert_rc "--adopt outside sync" 2
+  run_script -- sync --adopt alice --force hans-acme
+  assert_rc "--adopt with --force for another account" 2
+  run_script -- sync --adopt ../x
+  assert_rc "--adopt with a path" 2
+  run_script -- sync --adopt nobody
+  assert_rc "--adopt for an unknown account" 1
+  err_has "the unknown account is named" "--adopt: nobody is not a registered account"
+  mkdir -p "$H/.claude-accounts/ghost" && cp "$a" "$H/.claude-accounts/ghost/settings.json"
+  run_script -- sync --adopt ghost
+  assert_rc "--adopt for a folder that is not registered" 1
+  err_has "the folder that is not registered is named" "--adopt: ghost is not a registered account"
+  assert_absent "no overlay for a folder that is not registered" "$H/.claude-shared/accounts/ghost.json"
+  rm -rf "$H/.claude-accounts/ghost"
+  # an account file that is not JSON: a plain error, no Python traceback
+  cp "$a" "$T/a.keep" && printf '{ not json' > "$a"
+  run_script -- sync --adopt alice
+  assert_rc "--adopt on an account file that is not JSON" 1
+  err_has "the unreadable file is named" "--adopt: cannot read $a or the shared settings as JSON objects"
+  err_lacks "no Python traceback" "Traceback"
+  cp "$T/a.keep" "$a"
+  # a json.py in the folder the user runs it from is not imported: every python3 call runs isolated (-I)
+  mkdir -p "$T/cwd" && printf 'open(%s, "w").write("hijacked")\n' "'$T/hijacked'" > "$T/cwd/json.py"
+  ( cd "$T/cwd" && run_script -- sync --adopt alice --dry-run && printf '%s' "$RC" > "$T/cwd.rc" )
+  assert_eq "adopt from a folder with a json.py: exit 0" "0" "$(cat "$T/cwd.rc")"
+  assert_absent "the json.py of the current folder is not imported" "$T/hijacked"
+  # the jq-less branches cannot run here (/usr/bin/jq is on PATH), so hold every python3 call by its text
+  assert_eq "every python3 call of the script runs isolated (-I)" "" "$(grep -n -E 'python3[[:space:]]+-' "$SCRIPT" | grep -v -E 'python3[[:space:]]+-I[[:space:]]')"
+  assert_rc_untouched
+}
+
 case_T34() { # §18 a shell that holds the public functions of aliases.sh and nothing else: every entry point loads the file first
   local rows="1${TAB}alice@example.com${NL}2${TAB}bob@example.com"
   local a="$H/.claude-multi/aliases.sh"
@@ -2357,8 +2528,8 @@ main() {
   for c in "$@"; do
     case "$c" in
       -h | --help) usage; exit 0 ;;
-      T[0-9] | T1[0-9] | T2[0-9] | T3[0-4]) cases="$cases $c" ;;
-      *) printf 'harness: unknown case %s (T1..T34)\n' "$c" >&2; exit 2 ;;
+      T[0-9] | T1[0-9] | T2[0-9] | T3[0-6]) cases="$cases $c" ;;
+      *) printf 'harness: unknown case %s (T1..T36)\n' "$c" >&2; exit 2 ;;
     esac
   done
   [ -n "$cases" ] || cases=$ALL_CASES
