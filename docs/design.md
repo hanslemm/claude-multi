@@ -1152,11 +1152,28 @@ Claude Code accepts short flags joined in one word: `-cw feat` is `-c -w feat`, 
 of worktree `feat`". The rule of §20 looked for `-w…` only, so that session ended with
 `claude-<slug> --resume <id>` and went on in the main checkout. The launcher now treats `-cw…` as `-w…`.
 
-`-c` is the only short flag that needs this. `-p`, `-h` and `-v` start no session that prints the hint, and
-`-d`, `-n` and `-r` take the rest of the word as their value (`-dw` is the debug filter `w`).
+`-d`, `-n` and `-r` take the rest of the word as their value (`-dw` is the debug filter `w`), so they need no
+rule. This section first said the same of `-p`; that was wrong, see §22.
 
 | # | Case | Asserts |
 |---|---|---|
 | T27 | launcher file with `-cw`, `-cw feat`, `-cwfeat`; with `-c` alone | unset, with the arguments passed on; `claude-alice` for `-c` |
 
 Version: 1.7.1 everywhere.
+
+## 22. v1.7.2 — every joined worktree flag
+
+`-pw feat` does not start print mode: Claude Code opens a normal session in the worktree and prints the hint at
+exit. Measured on 2.1.356 with `-pw`, `-pcw`, `-cpw` and `-ccw`: with the rule of §21 each printed
+`claude-<slug> --resume <id>`, which goes on in the main checkout. The launcher now treats a word as the worktree
+flag when only the letters `c` and `p`, in any number, stand between the `-` and the first `w`. These two are the
+only short flags that take no value and still start a session; `-h` and `-v` print and stop.
+
+One case stays. When Claude Code removes the worktree at exit, because nothing changed in it, its own hint is
+`claude --resume <id>`, without the account. The launcher cannot know at the start how the session ends.
+
+| # | Case | Asserts |
+|---|---|---|
+| T27 | launcher file with `-pw feat`, `-pwfeat`, `-pcw feat`, `-cpw feat`, `-ccw feat`, `-cccw feat`, `-pcpcwfeat`; with `-c`, `-p`, `-nw`, `-dw`, `-cnw`, `-ccnw`, `--w`, `-` | unset, with the arguments passed on; `claude-alice` for the last eight |
+
+Version: 1.7.2 everywhere.
