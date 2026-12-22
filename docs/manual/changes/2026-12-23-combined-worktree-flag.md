@@ -2,6 +2,7 @@
 title: The joined flag -cw keeps the worktree
 summary: A session that continues in a separate work folder now shows a command that names that folder.
 type: fix
+pr: https://github.com/hanslemm/claude-multi/pull/7
 ---
 ## For everyone
 
