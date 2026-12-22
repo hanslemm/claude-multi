@@ -17,7 +17,8 @@ that file.
   `--force` keeps the overlay.
 - `sync --adopt <slug>` moves what an account file has beyond the shared settings into its overlay, then re-syncs it.
 - `--adopt` accepts only a registered account, and its dry run previews the result with the new overlay.
-- An overlay that is not one JSON object is refused, and the account file stays as it is.
+- An overlay that is not one JSON object (also a file with two JSON values) is refused, and the account file
+  stays as it is.
 - `status` shows how many accounts have an overlay.
 
 ## How it fits

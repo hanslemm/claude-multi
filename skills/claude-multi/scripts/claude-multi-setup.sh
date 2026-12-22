@@ -1550,7 +1550,7 @@ overlay_file() { # slug → its overlay path; in a dry run of --adopt, the overl
 }
 
 overlay_is_object() { # file → true when the file is one JSON object (the only overlay shape a merge cannot turn into a whole-file replacement)
-  if command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' "$1" >/dev/null 2>&1; return $?; fi
+  if command -v jq >/dev/null 2>&1; then jq -e -s 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1; return $?; fi   # -s: without it only the LAST value of the file decides, and the merge reads the first
   if command -v python3 >/dev/null 2>&1; then python3 -B -c 'import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1])), dict) else 1)' "$1" 2>/dev/null; return $?; fi
   return 1
 }

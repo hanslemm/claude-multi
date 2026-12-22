@@ -1042,7 +1042,8 @@ shared file, with the rules of §13.2: objects merge, an array gains the overlay
 a single value of the overlay wins. The account's `theme` is kept as before. So `sync --force <slug>` now
 writes shared ⊕ overlay, and the account's own settings survive it.
 
-- The overlay must be one JSON object. Any other content (an array, broken JSON), or a machine with
+- The overlay must be one JSON object. Any other content (an array, broken JSON, an empty file, a second
+  JSON value after the object: the merge would read only the first value), or a machine with
   neither `jq` nor `python3`, makes `sync` skip that account with `settings: <slug> not synced — its
   overlay <file> is not one JSON object, or neither jq nor python3 can merge it; nothing was written`.
   A merge of a non-object would replace the whole file, and a plain copy would drop the overlay: both
@@ -1093,7 +1094,7 @@ change, and gets no warning.
 
 | # | Case | Asserts |
 | --- | --- | --- |
-| T35 | an overlay for one account | after `sync` the account has the overlay's rule, hook and single value next to the shared rule, and no other account has them; `status` counts the overlay; a second sync writes nothing; `sync --force <slug>` keeps the overlay; a shared edit still reaches every account while the overlay's single value wins; `--dry-run` names the overlay and writes nothing; an array overlay and broken JSON are refused and the account file stays byte for byte; a credential in the overlay is named and its value is never printed |
+| T35 | an overlay for one account | after `sync` the account has the overlay's rule, hook and single value next to the shared rule, and no other account has them; `status` counts the overlay; a second sync writes nothing; `sync --force <slug>` keeps the overlay; a shared edit still reaches every account while the overlay's single value wins; `--dry-run` names the overlay and writes nothing; an array overlay, broken JSON, an empty file and a file with two JSON values are refused by `sync`, `--force` and `--adopt`, and the account file stays byte for byte; a credential in the overlay is named and its value is never printed |
 | T36 | `sync --adopt` | a hand-edited account is kept by plain sync; `--dry-run` names the keys and writes nothing; `--adopt` writes only the additions (mode 600, folder 700), the account keeps them and the shared rule, nothing is reported as changed, `status` shows it in step, and `--force` afterwards keeps the additions; an account that removed a shared rule gets the warning and the rule back; a second `--adopt` adopts nothing; `--adopt` with no slug, outside sync, with `--force` for another account, or with a path is a usage error (2); an unknown account and a folder that is not registered are errors (1), and no overlay is written for the folder; the overlay leaves out `theme` and the account keeps its own; the dry-run preview renders with the new overlay and says the status line shows the files as they are; an account that changed a shared hook entry from inside gets the warning that names the list, and an own entry beside a shared one with the same matcher gets none; an account file that is not JSON gives a plain error with no traceback |
 
 Version: 1.7.0 everywhere.

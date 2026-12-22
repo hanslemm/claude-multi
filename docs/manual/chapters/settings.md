@@ -40,9 +40,10 @@ account has (its overlay), so that both ways to start Claude Code get the same p
 
 ## Rules and invariants
 
-- An overlay must be one JSON object. When it is not, or when neither `jq` nor `python3` can merge it, `sync`
-  writes nothing for that account and warns. An overlay is never dropped without a warning
-  (`settings_render` returns 2, `sync_account`).
+- An overlay must be one JSON object, with nothing after it. When it is not, or when neither `jq` nor `python3`
+  can merge it, `sync` writes nothing for that account and warns. So an overlay file is never dropped without a
+  warning (`overlay_is_object`, `settings_render` returns 2, `sync_account`). This rule covers a regular file only:
+  a folder or a broken link at the overlay path counts as "no overlay", and `sync` gives no warning (`overlay_file`).
 - `sync --force <slug>` keeps the overlay: it writes the shared file plus the overlay.
 - `--adopt` can only add. A shared entry that the account removed or changed comes back, and `--adopt` names
   each top-level key that differs from the old file (`adopt_account`).

@@ -2264,6 +2264,21 @@ case_T35() { # §19 overlay: ~/.claude-shared/accounts/<slug>.json is merged on 
   run_script -- sync
   err_has "an unreadable overlay is refused too" "settings: alice not synced"
   assert_same_file "alice's file is still unchanged" "$T/a.before" "$a"
+  # more than one JSON value in the file: a check of the last value and a merge of the first would write the first one
+  # over the whole account file, or drop the second one in silence. Also an empty file: no value at all.
+  local bad
+  for bad in '["oops"]\n{"model": "haiku"}\n' '{"model": "haiku"}\n{"env": {"SECOND": "1"}}\n' '{"model": "haiku"}\n["oops"]\n' ''; do
+    printf "$bad" > "$ov"
+    run_script -- sync
+    assert_rc "sync with the overlay '$bad'" 0
+    err_has "refused: '$bad'" "settings: alice not synced — its overlay $ov is not one JSON object"
+    assert_same_file "alice's file is unchanged after '$bad'" "$T/a.before" "$a"
+    run_script -- sync --force alice
+    assert_same_file "--force does not write it either: '$bad'" "$T/a.before" "$a"
+    run_script -- sync --adopt alice
+    assert_rc "--adopt refuses it: '$bad'" 1
+    assert_eq "--adopt leaves the overlay as it is: '$bad'" "$(printf "$bad" | cksum)" "$(cksum < "$ov")"
+  done
   # a credential in an overlay is named, never printed
   printf '%s\n' '{"env": {"ANTHROPIC_API_KEY": "sk-test-not-real"}}' > "$ov"
   run_script -- sync
