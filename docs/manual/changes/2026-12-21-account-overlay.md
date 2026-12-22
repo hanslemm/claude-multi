@@ -56,8 +56,8 @@ that file.
 
 | Where | What it does |
 | --- | --- |
-| `skills/claude-multi/scripts/claude-multi-setup.sh` | `settings_render` merges the overlay; `sync_account` refuses a broken overlay; `adopt_account` and `--adopt`; `status` counts overlays; version 1.7.0 |
-| `tests/harness.sh` | T35 (overlay) and T36 (`--adopt`) |
+| `skills/claude-multi/scripts/claude-multi-setup.sh` | `settings_render` merges the overlay; `sync_account` refuses a broken overlay; `adopt_account` and `--adopt`; `status` counts overlays; every `python3` call runs with `-I`; version 1.7.0 |
+| `tests/harness.sh` | T35 (overlay) and T36 (`--adopt`, and `-I` on every `python3` call) |
 | `docs/design.md` | §19, the design and the test table |
 | `README.md`, `skills/claude-multi/SKILL.md` | the new option and the overlay file |
 | `docs/manual/` | a new manual: overview, account settings, glossary |

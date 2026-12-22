@@ -2411,6 +2411,8 @@ case_T36() { # §19 sync --adopt <slug>: an account's own additions move into it
   ( cd "$T/cwd" && run_script -- sync --adopt alice --dry-run && printf '%s' "$RC" > "$T/cwd.rc" )
   assert_eq "adopt from a folder with a json.py: exit 0" "0" "$(cat "$T/cwd.rc")"
   assert_absent "the json.py of the current folder is not imported" "$T/hijacked"
+  # the jq-less branches cannot run here (/usr/bin/jq is on PATH), so hold every python3 call by its text
+  assert_eq "every python3 call of the script runs isolated (-I)" "" "$(grep -n -E 'python3[[:space:]]+-' "$SCRIPT" | grep -v -E 'python3[[:space:]]+-I[[:space:]]')"
   assert_rc_untouched
 }
 

@@ -80,7 +80,8 @@ account has (its overlay), so that both ways to start Claude Code get the same p
 - `--adopt` needs `python3`. It runs Python with `-B`, because the macOS system Python otherwise writes a cache
   under `~/Library/Caches`, also during `--dry-run`.
 - Every `python3` call of the script runs with `-I` (isolated mode). Without it, a `json.py` in the folder where
-  the user runs the tool would be imported and run (T36 holds this).
+  the user runs the tool would be imported and run. T36 runs `--adopt` from such a folder, and checks the text
+  of every `python3` call, because the branches without `jq` do not run on a Mac with `/usr/bin/jq`.
 
 ## How to check it
 
