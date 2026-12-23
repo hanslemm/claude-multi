@@ -2,6 +2,7 @@
 title: Every joined worktree flag keeps the worktree
 summary: Each short way to open a session in a separate work folder now ends with a command that names that folder.
 type: fix
+pr: https://github.com/hanslemm/claude-multi/pull/8
 ---
 ## For everyone
 
