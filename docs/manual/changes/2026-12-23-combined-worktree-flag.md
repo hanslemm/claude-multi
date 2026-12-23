@@ -20,7 +20,7 @@ command now names the folder. Update the tool to get the change.
 
 | Decision | Reason | Not chosen |
 | --- | --- | --- |
-| Add `-cw` to the rule, and no other joined flag | `-d`, `-n` and `-r` take the rest of the word as their value, and `-p`, `-h` and `-v` print no resume command | Match each word that holds a `w`: a session name or a filter then changes the printed command |
+| Add `-cw` to the rule, and not `-dw`, `-nw` or `-rw` | `-d`, `-n` and `-r` take the rest of the word as their value | Match each word that holds a `w`: a session name or a filter then changes the printed command |
 
 ## What changed
 
@@ -38,7 +38,8 @@ command now names the folder. Update the tool to get the change.
 
 ## Limits and open items
 
-- A doubled flag, `-ccw <name>`, still prints a command that does not name the worktree.
+- Other joined forms, such as `-pw <name>` and `-ccw <name>`, still print a command that does not name the
+  worktree. Version 1.7.2 corrects them.
 
 ## Words used here
 
